@@ -3,11 +3,12 @@ FROM python:3.12-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends tzdata \
     && rm -rf /var/lib/apt/lists/*
-ENV TZ=America/Sao_Paulo PYTHONUNBUFFERED=1
+# Porta 80: é para onde o domínio padrão do Easypanel encaminha.
+ENV TZ=America/Sao_Paulo PYTHONUNBUFFERED=1 PORTA=80
 
 WORKDIR /app
 RUN pip install --no-cache-dir "requests>=2.31" "beautifulsoup4>=4.12"
 COPY scraper.py servico_renner.py urls_renner.txt ./
 
-EXPOSE 8000
+EXPOSE 80
 CMD ["python", "servico_renner.py"]
