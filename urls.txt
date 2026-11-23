@@ -1,0 +1,6 @@
+# Uma coleta por linha: <nome_do_arquivo> <url> [opções do scraper.py]
+# Saída: saida/<nome>.json e saida/<nome>.txt (sobrescritos a cada hora)
+# Linhas começando com # são ignoradas.
+
+riachuelo-feminino https://www.riachuelo.com.br/feminino --pages 2
+renner-feminino https://www.lojasrenner.com.br/lista/-/N-1cedzlv --pages 2

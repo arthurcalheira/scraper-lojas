@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+saida/
+tmp/
+logs/
+teste_*
+.claude/
+.env

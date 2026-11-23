@@ -1,0 +1,936 @@
+#!/usr/bin/env python3
+"""
+================================================================================
+SCRAPER DE PRODUTOS — RIACHUELO & RENNER
+================================================================================
+
+Ferramenta para extração automática de dados de produtos das lojas Riachuelo e
+Renner. Usada para alimentar ferramenta de envio de mensagens para grupos de
+WhatsApp de vendedoras afiliadas.
+
+================================================================================
+SCHEMA DE SAÍDA — PRODUTO (cada item do array "products" no JSON)
+================================================================================
+
+Cada produto extraído tem EXATAMENTE estes campos:
+
+  store           : str    — "riachuelo" ou "renner"
+  name            : str    — Nome completo do produto (ex: "Calça Pool jeans barrel cintura média feminina - Amarelo Claro")
+  url             : str    — URL absoluta da página do produto (ex: "https://www.riachuelo.com.br/calca-pool-jeans-...")
+  image           : str?   — URL da imagem principal em alta qualidade (maior resolução disponível)
+  price           : float? — Preço FINAL de venda em reais (ex: 169.99). É o preço que o cliente paga.
+  original_price  : float? — Preço original/cheio, só presente quando há desconto (ex: 299.90). None se não há desconto.
+  discount_pct    : int    — Percentual de desconto (ex: 36). Zero se não há desconto.
+  on_sale         : bool   — True se o produto está em promoção (preço final < preço original)
+  brand           : str?   — Marca do produto (ex: "Pool Jeans", "Blue Steel")
+  sku             : str?   — Código SKU/ID do produto na loja
+  available       : bool   — True se tem estoque, False se esgotado
+  images          : list   — Lista de TODAS as URLs de imagem do produto (várias fotos/ângulos)
+  description     : str?   — Descrição em texto puro (sem HTML). Sempre presente; null quando a loja
+                             não forneceu (listagem da Riachuelo e Renner com --fast vêm null)
+
+EXEMPLO DE SAÍDA JSON:
+{
+  "store": "riachuelo",
+  "source_url": "https://www.riachuelo.com.br/feminino",
+  "scraped_at": "2026-11-17T14:30:22-03:00",
+  "count": 24,
+  "products": [
+    {
+      "store": "riachuelo",
+      "name": "Calça Pool jeans barrel cintura média feminina - Amarelo Claro",
+      "url": "https://www.riachuelo.com.br/calca-pool-jeans-barrel-cintura-media-feminina-16562704_sku_sku_amarelo-claro",
+      "image": "https://static.riachuelo.com.br/RCHLO/16563352004/portrait/e1bff9b19fd756611b051f340fd9287ac8cb34a9.jpg",
+      "price": 169.99,
+      "original_price": null,
+      "discount_pct": 0,
+      "on_sale": false,
+      "brand": "Pool Jeans",
+      "sku": "16562704",
+      "available": true,
+      "images": [
+        "https://static.riachuelo.com.br/RCHLO/16563352004/portrait/e1bff9b19fd756611b051f340fd9287ac8cb34a9.jpg",
+        "https://static.riachuelo.com.br/RCHLO/16563352004/portrait/c1444baf6b95c543b5d74ae7f9b9a1da178fc243.jpg"
+      ],
+      "description": null
+    },
+    {
+      "store": "renner",
+      "name": "Jaqueta Parka em Jeans com Cinto Ajustável",
+      "url": "https://www.lojasrenner.com.br/p/jaqueta-parka-em-jeans-com-cinto-ajustavel/-/A-931168186-br.lr",
+      "image": "https://img.lojasrenner.com.br/item/931168207/zoom/3.jpg",
+      "price": 189.90,
+      "original_price": 299.90,
+      "discount_pct": 36,
+      "on_sale": true,
+      "brand": "Blue Steel",
+      "sku": "931168186",
+      "available": true,
+      "images": [
+        "https://img.lojasrenner.com.br/item/931168207/zoom/3.jpg",
+        "https://img.lojasrenner.com.br/item/931168207/zoom/4.jpg"
+      ],
+      "description": "Jaqueta com modelo parka confeccionada em algodão certificado BCI em jeans estruturado."
+    }
+  ]
+}
+
+EXEMPLO DE SAÍDA WHATSAPP (--format whatsapp):
+🏷️ Jaqueta Parka em Jeans com Cinto Ajustável
+💰 R$ 189,90 (de R$ 299,90 — 36% OFF)
+🔗 https://www.lojasrenner.com.br/p/jaqueta-parka-...
+📸 https://img.lojasrenner.com.br/item/931168207/zoom/3.jpg
+
+================================================================================
+URLS DE CATEGORIAS CONHECIDAS
+================================================================================
+
+RIACHUELO (padrão: riachuelo.com.br/{categoria}):
+  - /feminino                    — Tudo feminino
+  - /feminino/calca-jeans        — Calças jeans femininas
+  - /feminino/vestido            — Vestidos
+  - /feminino/blusa              — Blusas
+  - /masculino                   — Tudo masculino
+
+RENNER (padrão: lojasrenner.com.br/lista/-/N-{id}):
+  - /lista/-/N-1cedzlv           — Feminino (geral)
+  - Outros IDs Endeca variam; pegar do link no site.
+
+================================================================================
+USO VIA LINHA DE COMANDO
+================================================================================
+
+  python scraper.py URL [opções]
+
+Exemplos:
+  python scraper.py https://www.riachuelo.com.br/feminino --pages 3
+  python scraper.py https://www.lojasrenner.com.br/lista/-/N-1cedzlv --on-sale
+  python scraper.py https://www.riachuelo.com.br/feminino --sort discount --min-discount 20
+  python scraper.py https://www.lojasrenner.com.br/p/jaqueta-parka/-/A-931168186-br.lr
+
+Opções:
+  --pages N          Número de páginas a extrair (padrão: 1, cada página ~24 produtos)
+  --format FORMAT    json | whatsapp | both (padrão: both)
+  --output NOME      Nome base dos arquivos de saída
+  --sort OPCAO       Ordenação: relevance, release-date, best-sellers, discount, price-asc, price-desc
+  --min-discount N   Filtra só produtos com desconto >= N%
+  --on-sale          Filtra só produtos em promoção
+  --fast             Renner: usa só dados da listagem, sem abrir cada produto (mais rápido)
+
+================================================================================
+USO PROGRAMÁTICO (importar como módulo)
+================================================================================
+
+  from scraper import Fetcher, scrape_riachuelo, scrape_renner, Product
+  from dataclasses import asdict
+
+  fetcher = Fetcher()
+  products, slug = scrape_riachuelo(fetcher, "https://www.riachuelo.com.br/feminino", pages=1, sort=None)
+  for p in products:
+      print(asdict(p))  # dicionário com todos os campos do schema acima
+
+================================================================================
+FONTES DE DADOS (como o scraper extrai as informações)
+================================================================================
+
+RIACHUELO:
+  - Dados embutidos no HTML via tag <script id="__NEXT_DATA__"> (JSON do Next.js)
+  - Listagem: __NEXT_DATA__.props.pageProps.plpShowcase.products (array)
+  - Produto: __NEXT_DATA__.props.pageProps.data (objeto)
+  - Imagens: URLs absolutas em static.riachuelo.com.br
+  - Paginação: query param ?page=N
+
+RENNER:
+  - Listagem via API Endeca: /react/lista/-/N-{id}?No={offset} (JSON)
+  - Fallback: HTML com links /p/{slug}/-/A-{id}-br.lr + JSON-LD <script type="application/ld+json">
+  - Produto: __NEXT_DATA__.props.pageProps.product (objeto)
+  - Fallback: API REST /rest/model/lrsa/api/CatalogActor/productBoxDataDesk
+  - Imagens: URLs em img.lojasrenner.com.br (prefixar https:)
+  - Se o site devolver HTTP 403 (comum em IP de servidor/VPS), o scraper troca
+    sozinho para o navegador (Playwright) e faz as mesmas requisições por dentro dele.
+
+================================================================================
+DEPENDÊNCIAS: pip install requests beautifulsoup4 playwright
+                playwright install chromium
+================================================================================
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import random
+import re
+import sys
+import time
+from dataclasses import asdict, dataclass, field
+from datetime import datetime
+from html import unescape
+from typing import Callable
+from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlunparse
+
+import requests
+from bs4 import BeautifulSoup
+
+try:
+    from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeout
+    HAS_PLAYWRIGHT = True
+except ImportError:
+    HAS_PLAYWRIGHT = False
+
+HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
+    ),
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8",
+}
+TIMEOUT = 30
+MAX_ATTEMPTS = 3
+DELAY_RANGE = (1.0, 3.0)
+
+RIACHUELO_BASE = "https://www.riachuelo.com.br"
+RENNER_BASE = "https://www.lojasrenner.com.br"
+
+RIACHUELO_SORTS = {
+    "relevance": "asc:relevance",
+    "release-date": "desc:release-date",
+    "best-sellers": "desc:best-sellers",
+    "discount": "desc:discount",
+    "price-asc": "asc:price",
+    "price-desc": "desc:price",
+}
+# Valores do parâmetro Endeca "Ns", extraídos do bundle JS da Renner.
+RENNER_SORTS = {
+    "release-date": "dim.product.productModel|0||dim.product.purchasable|1||prop.product.dateAvailable|1",
+    "best-sellers": "dim.product.purchasable|1||prop.product.sellsInFifteenDays|1",
+    "discount": "dim.product.purchasable|1||prop.product.mostDiscount|1",
+    "price-asc": "dim.product.purchasable|1||prop.sku.activePrice|0",
+    "price-desc": "dim.product.purchasable|1||prop.sku.activePrice|1",
+}
+RENNER_PRODUCT_RE = re.compile(r"/p/[^\"'\s<>?]+?/-/A-(\d+)-br\.lr")
+RENNER_PAGE_SIZE = 48
+RENNER_BOX_API = "/rest/model/lrsa/api/CatalogActor/productBoxDataDesk"
+
+
+class ScraperError(Exception):
+    pass
+
+
+@dataclass
+class Product:
+    store: str
+    name: str
+    url: str
+    image: str | None = None
+    price: float | None = None
+    original_price: float | None = None
+    discount_pct: int = 0
+    on_sale: bool = False
+    brand: str | None = None
+    sku: str | None = None
+    available: bool = True
+    images: list[str] = field(default_factory=list)
+    description: str | None = None
+
+    def set_prices(self, final, regular) -> None:
+        final, regular = to_float(final), to_float(regular)
+        self.price = final if final is not None else regular
+        if self.price is not None and regular and regular > self.price:
+            self.original_price = regular
+            self.discount_pct = round((regular - self.price) / regular * 100)
+            self.on_sale = True
+        else:
+            self.original_price, self.discount_pct, self.on_sale = None, 0, False
+
+
+def log(msg: str) -> None:
+    print(msg, file=sys.stderr, flush=True)
+
+
+def to_float(value) -> float | None:
+    try:
+        return float(value) if value not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
+
+
+def brl(value: float) -> str:
+    return "R$ " + f"{value:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def strip_html(text: str | None) -> str | None:
+    if not text:
+        return None
+    return re.sub(r"\s+", " ", BeautifulSoup(unescape(text), "html.parser").get_text(" ")).strip() or None
+
+
+def with_query(url: str, **params) -> str:
+    parts = urlparse(url)
+    query = dict(parse_qsl(parts.query, keep_blank_values=True))
+    query.update({k: str(v) for k, v in params.items() if v is not None})
+    return urlunparse(parts._replace(query=urlencode(query)))
+
+
+class Fetcher:
+    """HTTP fetcher usando requests (Renner). Com browser_fallback, troca para o navegador ao levar 403."""
+
+    def __init__(self, browser_fallback: Callable[[], PlaywrightFetcher] | None = None) -> None:
+        self.session = requests.Session()
+        self.session.headers.update(HEADERS)
+        self._first = True
+        self._browser_fallback = browser_fallback
+        self._browser: PlaywrightFetcher | None = None
+
+    def get(self, url: str, **kwargs) -> requests.Response | BrowserResponse:
+        if self._browser:
+            return self._browser.get(url, **kwargs)
+        last_error: Exception | None = None
+        for attempt in range(1, MAX_ATTEMPTS + 1):
+            if not self._first:
+                time.sleep(random.uniform(*DELAY_RANGE))
+            self._first = False
+            try:
+                resp = self.session.get(url, timeout=TIMEOUT, **kwargs)
+            except requests.RequestException as exc:
+                last_error = exc
+                log(f"  ! erro de rede ({attempt}/{MAX_ATTEMPTS}): {exc}")
+                continue
+            if resp.status_code == 403:
+                if self._browser_fallback:
+                    # IPs de datacenter (VPS) levam 403 do anti-bot; o navegador real passa
+                    log("  ! HTTP 403 — bloqueado; trocando para o navegador")
+                    self._browser = self._browser_fallback()
+                    return self._browser.get(url, **kwargs)
+                raise ScraperError(
+                    f"HTTP 403 em {url} — o site bloqueou a requisição (proteção anti-bot). "
+                    "Tente de outra rede/IP ou mais tarde."
+                )
+            if resp.status_code == 404:
+                raise ScraperError(f"HTTP 404 em {url} — página não encontrada.")
+            if resp.status_code == 429 or resp.status_code >= 500:
+                last_error = ScraperError(f"HTTP {resp.status_code} em {url}")
+                log(f"  ! HTTP {resp.status_code} ({attempt}/{MAX_ATTEMPTS}), tentando de novo")
+                time.sleep(2 * attempt)
+                continue
+            if not resp.ok:
+                raise ScraperError(f"HTTP {resp.status_code} em {url}")
+            resp.encoding = resp.encoding if resp.encoding and resp.encoding.lower() != "iso-8859-1" else "utf-8"
+            return resp
+        raise ScraperError(f"Falha ao buscar {url}: {last_error}")
+
+    def soup(self, url: str) -> BeautifulSoup:
+        return BeautifulSoup(self.get(url).text, "html.parser")
+
+    def close(self) -> None:
+        self.session.close()
+        if self._browser:
+            self._browser.close()
+
+
+class BrowserResponse:
+    """Resposta de fetch() feito dentro do navegador, com a mesma interface usada de requests.Response."""
+
+    def __init__(self, url: str, status_code: int, text: str) -> None:
+        self.url = url
+        self.status_code = status_code
+        self.text = text
+        self.ok = status_code < 400
+
+    def json(self):
+        return json.loads(self.text)
+
+
+class PlaywrightFetcher:
+    """Fetcher via Playwright (Chromium visível). Necessário para Riachuelo (Cloudflare)."""
+
+    def __init__(self, headless: bool = False) -> None:
+        if not HAS_PLAYWRIGHT:
+            raise ScraperError(
+                "Playwright não instalado. Para scraping da Riachuelo, execute:\n"
+                "  pip install playwright\n"
+                "  playwright install chromium"
+            )
+        self._pw = sync_playwright().start()
+        self._browser = self._pw.chromium.launch(
+            headless=headless,
+            args=[
+                "--disable-blink-features=AutomationControlled",
+                "--no-first-run",
+                "--no-default-browser-check",
+            ],
+        )
+        self._context = self._browser.new_context(
+            user_agent=HEADERS["User-Agent"],
+            locale="pt-BR",
+            timezone_id="America/Sao_Paulo",
+            viewport={"width": 1920, "height": 1080},
+        )
+        # Remove indicador de automação do navigator.webdriver
+        self._context.add_init_script("""
+            Object.defineProperty(navigator, 'webdriver', {get: () => undefined});
+            Object.defineProperty(navigator, 'plugins', {get: () => [1, 2, 3, 4, 5]});
+            window.chrome = {runtime: {}};
+        """)
+        self._page = self._context.new_page()
+        self._first = True
+
+    def _wait_for_cloudflare(self, timeout_ms: int = 30000) -> None:
+        """Espera o Cloudflare resolver (challenge JS ou captcha manual)."""
+        start = time.time()
+        while (time.time() - start) * 1000 < timeout_ms:
+            title = self._page.title().lower()
+            url = self._page.url
+            # Cloudflare mostra "Just a moment..." ou "Attention Required"
+            if "just a moment" in title or "attention" in title or "challenge" in url:
+                log("  ⏳ aguardando Cloudflare resolver...")
+                time.sleep(2)
+                continue
+            # Verifica se o __NEXT_DATA__ apareceu (página real carregou)
+            if self._page.query_selector("script#__NEXT_DATA__"):
+                return
+            time.sleep(1)
+        raise ScraperError(
+            "Cloudflare não resolveu a tempo. Se apareceu um captcha, "
+            "rode de novo — o navegador vai abrir visível para você clicar."
+        )
+
+    def get_html(self, url: str) -> str:
+        if not self._first:
+            time.sleep(random.uniform(*DELAY_RANGE))
+        self._first = False
+        last_error: Exception | None = None
+        for attempt in range(1, MAX_ATTEMPTS + 1):
+            try:
+                self._page.goto(url, wait_until="domcontentloaded", timeout=60000)
+                self._wait_for_cloudflare(timeout_ms=45000)
+                return self._page.content()
+            except PlaywrightTimeout:
+                last_error = ScraperError(f"Timeout ao carregar {url}")
+                log(f"  ! timeout ({attempt}/{MAX_ATTEMPTS})")
+            except ScraperError as exc:
+                last_error = exc
+                log(f"  ! {exc} ({attempt}/{MAX_ATTEMPTS})")
+            except Exception as exc:
+                last_error = ScraperError(f"Erro Playwright: {exc}")
+                log(f"  ! {exc} ({attempt}/{MAX_ATTEMPTS})")
+            if attempt < MAX_ATTEMPTS:
+                time.sleep(3 * attempt)
+        raise ScraperError(f"Falha ao buscar {url}: {last_error}")
+
+    def soup(self, url: str) -> BeautifulSoup:
+        return BeautifulSoup(self.get_html(url), "html.parser")
+
+    def get(self, url: str, params: dict | None = None, headers: dict | None = None, **_) -> BrowserResponse:
+        """fetch() de dentro da página: usa cookies e assinatura do navegador real, que o anti-bot aceita."""
+        if params:
+            url = with_query(url, **params)
+        parts = urlparse(url)
+        origin = f"{parts.scheme}://{parts.netloc}"
+        if not self._page.url.startswith(origin):
+            log(f"  abrindo {origin} no navegador...")
+            try:
+                self._page.goto(origin + "/", wait_until="load", timeout=60000)
+            except PlaywrightTimeout:
+                log("  ! home demorou a carregar; seguindo mesmo assim")
+            time.sleep(3)  # scripts do anti-bot gravam os cookies após o load
+        last_error: Exception | None = None
+        for attempt in range(1, MAX_ATTEMPTS + 1):
+            time.sleep(random.uniform(*DELAY_RANGE))
+            try:
+                result = self._page.evaluate(
+                    """async ([u, h]) => {
+                        const r = await fetch(u, {headers: h, credentials: 'include'});
+                        return {status: r.status, text: await r.text()};
+                    }""",
+                    [url, headers or {}],
+                )
+            except Exception as exc:
+                last_error = exc
+                log(f"  ! erro no navegador ({attempt}/{MAX_ATTEMPTS}): {exc}")
+                continue
+            status = result["status"]
+            if status == 403:
+                raise ScraperError(f"HTTP 403 em {url} — bloqueado até pelo navegador.")
+            if status == 404:
+                raise ScraperError(f"HTTP 404 em {url} — página não encontrada.")
+            if status == 429 or status >= 500:
+                last_error = ScraperError(f"HTTP {status} em {url}")
+                log(f"  ! HTTP {status} ({attempt}/{MAX_ATTEMPTS}), tentando de novo")
+                time.sleep(2 * attempt)
+                continue
+            if status >= 400:
+                raise ScraperError(f"HTTP {status} em {url}")
+            return BrowserResponse(url, status, result["text"])
+        raise ScraperError(f"Falha ao buscar {url}: {last_error}")
+
+    def close(self) -> None:
+        try:
+            self._context.close()
+            self._browser.close()
+            self._pw.stop()
+        except Exception:
+            pass
+
+
+def next_data(soup: BeautifulSoup) -> dict:
+    tag = soup.find("script", id="__NEXT_DATA__")
+    if not tag or not tag.string:
+        raise ScraperError("__NEXT_DATA__ não encontrado (o HTML do site mudou ou a página foi bloqueada).")
+    try:
+        return json.loads(tag.string)
+    except json.JSONDecodeError as exc:
+        raise ScraperError(f"__NEXT_DATA__ inválido: {exc}") from exc
+
+
+def page_props(soup: BeautifulSoup) -> dict:
+    return (next_data(soup).get("props") or {}).get("pageProps") or {}
+
+
+def json_ld(soup: BeautifulSoup, ld_type: str) -> dict | None:
+    for tag in soup.find_all("script", type="application/ld+json"):
+        try:
+            data = json.loads(tag.string or "")
+        except json.JSONDecodeError:
+            continue
+        for item in data if isinstance(data, list) else [data]:
+            if isinstance(item, dict) and item.get("@type") == ld_type:
+                return item
+    return None
+
+
+def find_by_type(node, type_name: str):
+    if isinstance(node, dict):
+        if node.get("@type") == type_name:
+            yield node
+        for value in node.values():
+            yield from find_by_type(value, type_name)
+    elif isinstance(node, list):
+        for value in node:
+            yield from find_by_type(value, type_name)
+
+
+# ---------------------------------------------------------------- Riachuelo
+
+
+def riachuelo_from_listing(item: dict) -> Product:
+    price = item.get("price") or {}
+    images = [i for i in item.get("images") or [] if i]
+    variations = item.get("variations") or {}
+    product = Product(
+        store="riachuelo",
+        name=(item.get("name") or "").strip(),
+        url=urljoin(RIACHUELO_BASE + "/", str(item.get("url") or "").lstrip("/")),
+        image=images[0] if images else None,
+        images=images,
+        brand=item.get("brand") or None,
+        sku=str(item["sku"]) if item.get("sku") else None,
+        available=not variations or any(not v.get("soldOut") for v in variations.values() if isinstance(v, dict)),
+    )
+    product.set_prices(price.get("final"), price.get("regular"))
+    return product
+
+
+def riachuelo_from_product(data: dict, url: str) -> Product:
+    images = [m["url"] for m in data.get("media") or [] if m.get("type", "image") == "image" and m.get("url")]
+    brand = ((data.get("attributes") or {}).get("brand") or {}).get("value")
+    product = Product(
+        store="riachuelo",
+        name=(data.get("name") or "").strip(),
+        url=url.split("?")[0],
+        image=images[0] if images else None,
+        images=images,
+        brand=brand or None,
+        sku=str(data["sku"]) if data.get("sku") else None,
+        available=not data.get("soldOut", False),
+        description=strip_html(data.get("description")),
+    )
+    product.set_prices(data.get("salePrice"), data.get("listPrice"))
+    return product
+
+
+def scrape_riachuelo(fetcher: Fetcher, url: str, pages: int, sort: str | None) -> tuple[list[Product], str]:
+    slug = "-".join(p for p in urlparse(url).path.split("/") if p) or "home"
+    sort_value = RIACHUELO_SORTS.get(sort) if sort else None
+    products: list[Product] = []
+    page = 1
+    while page <= pages:
+        page_url = with_query(url, page=page if page > 1 else None, sort=sort_value)
+        log(f"[riachuelo] página {page}/{pages}: {page_url}")
+        try:
+            props = page_props(fetcher.soup(page_url))
+        except ScraperError as exc:
+            if page == 1:
+                raise
+            log(f"  ! {exc} — parando na página {page - 1}")
+            break
+
+        showcase = props.get("plpShowcase")
+        if not showcase:
+            data = props.get("data")
+            if isinstance(data, dict) and data.get("sku"):
+                return [riachuelo_from_product(data, url)], f"produto-{data['sku']}"
+            raise ScraperError("Página da Riachuelo sem 'plpShowcase' nem dados de produto — estrutura mudou?")
+
+        items = showcase.get("products") or []
+        for item in items:
+            try:
+                product = riachuelo_from_listing(item)
+            except Exception as exc:  # um item quebrado não derruba a página
+                log(f"  ! produto ignorado ({exc})")
+                continue
+            # a listagem repete itens entre páginas quando a ordenação muda no meio da coleta
+            if product.url not in {p.url for p in products}:
+                products.append(product)
+        total_pages = showcase.get("totalPages") or 1
+        log(f"  {len(items)} produtos (total no site: {showcase.get('total', '?')}, {total_pages} páginas)")
+        if not items or page >= total_pages:
+            break
+        page += 1
+    return products, slug
+
+
+# ------------------------------------------------------------------- Renner
+
+
+def renner_image(url: str | None) -> str | None:
+    if not url:
+        return None
+    return "https:" + url if url.startswith("//") else url
+
+
+def renner_from_record(record: dict) -> Product | None:
+    attrs = record.get("attributes") or {}
+
+    def first(key: str):
+        value = attrs.get(key)
+        return value[0] if isinstance(value, list) and value else value
+
+    path = first("prop.product.url")
+    if not path:
+        return None
+    small = first("prop.product.smallImageUrl")
+    # A listagem só traz a miniatura; a versão "zoom" fica no mesmo caminho.
+    image = renner_image(small.replace("/small/", "/zoom/") if small else None)
+    product = Product(
+        store="renner",
+        name=(first("prop.product.displayName") or "").strip(),
+        url=urljoin(RENNER_BASE, path),
+        image=image,
+        images=[image] if image else [],
+        brand=first("prop.product.brand.name") or None,
+        sku=first("prop.product.repositoryId"),
+        available=(first("dim.product.stockStatus") or "INSTOCK") == "INSTOCK",
+    )
+    product.set_prices(first("prop.sku.activePrice"), first("prop.sku.listPrice"))
+    return product
+
+
+def renner_from_api_payload(data: dict, url: str, base: Product | None = None) -> Product:
+    """Normaliza o objeto de produto do __NEXT_DATA__ ou da API productBoxDataDesk."""
+    images = [
+        renner_image(m.get("zoomImageUrl") or m.get("largeImageUrl") or m.get("mediumImageUrl"))
+        for m in data.get("mediaSets") or []
+    ]
+    images = [i for i in images if i]
+    product = Product(
+        store="renner",
+        name=(data.get("displayName") or (base.name if base else "")).strip(),
+        url=url.split("?")[0],
+        image=images[0] if images else (base.image if base else None),
+        images=images or (base.images if base else []),
+        brand=base.brand if base else None,
+        sku=str(data.get("productId") or (base.sku if base else "") or "") or None,
+        available=bool(data.get("purchasable", True)) and not data.get("outOfStock", False),
+    )
+    product.set_prices(data.get("salePrice"), data.get("listPrice"))
+    return product
+
+
+def renner_from_json_ld(item: dict, url: str, base: Product | None = None) -> Product:
+    images = item.get("image") or []
+    images = [renner_image(i) for i in ([images] if isinstance(images, str) else images)]
+    offers = item.get("offers") or {}
+    if isinstance(offers, list):
+        offers = offers[0] if offers else {}
+    brand = item.get("brand")
+    match = RENNER_PRODUCT_RE.search(item.get("url") or url)
+    product = Product(
+        store="renner",
+        name=(item.get("name") or (base.name if base else "")).strip(),
+        url=(item.get("url") or url).split("?")[0],
+        image=images[0] if images else None,
+        images=images,
+        brand=(brand.get("name") if isinstance(brand, dict) else brand) or (base.brand if base else None),
+        sku=str(item.get("sku") or (match.group(1) if match else "") or "") or None,
+        available="OutOfStock" not in str(offers.get("availability", "")),
+        description=strip_html(item.get("description")),
+    )
+    product.set_prices(offers.get("price") or offers.get("lowPrice"), None)
+    return product
+
+
+def renner_product(fetcher: Fetcher, url: str, base: Product | None = None) -> Product:
+    """Página do produto -> API productBoxDataDesk -> dados da listagem (base)."""
+    try:
+        soup = fetcher.soup(url)
+        ld = json_ld(soup, "Product")
+        try:
+            data = page_props(soup).get("product")
+        except ScraperError:
+            data = None
+        if isinstance(data, dict) and data.get("displayName"):
+            product = renner_from_api_payload(data, url, base)
+            if ld:
+                brand = ld.get("brand")
+                product.brand = product.brand or (brand.get("name") if isinstance(brand, dict) else brand)
+                product.description = strip_html(ld.get("description"))
+            return product
+        if ld:
+            return renner_from_json_ld(ld, url, base)
+        raise ScraperError("página do produto sem __NEXT_DATA__.product nem JSON-LD")
+    except ScraperError as exc:
+        log(f"  ! página do produto falhou ({exc}); tentando API")
+
+    match = RENNER_PRODUCT_RE.search(url)
+    if match:
+        try:
+            resp = fetcher.get(
+                RENNER_BASE + RENNER_BOX_API,
+                params={
+                    "pushSite": "rennerBrasilDesktop",
+                    "productId": match.group(1),
+                    "findCategories": "false",
+                    "getVariants": "false",
+                },
+                headers={"Accept": "application/json"},
+            )
+            data = resp.json()
+            if isinstance(data, dict) and data.get("displayName"):
+                return renner_from_api_payload(data, url, base)
+        except (ScraperError, ValueError) as exc:
+            log(f"  ! API productBoxDataDesk falhou ({exc})")
+    if base:
+        return base
+    raise ScraperError(f"Não foi possível extrair o produto {url}")
+
+
+def renner_listing_page(fetcher: Fetcher, url: str, offset: int, sort_value: str | None) -> tuple[list[Product], int | None]:
+    """Devolve (produtos resumidos, total de registros) de uma página da listagem."""
+    parts = urlparse(url)
+    # O HTML ignora o offset "No" (o site pagina via "carregar mais"); o endpoint
+    # /react devolve o mesmo conteúdo Endeca em JSON e respeita No/Ns.
+    api_url = with_query(
+        urlunparse(parts._replace(path="/react" + parts.path)),
+        No=offset or None,
+        Ns=sort_value,
+    )
+    try:
+        content = fetcher.get(api_url, headers={"Accept": "application/json"}).json()
+        results = next(find_by_type(content, "ResultsList"), None)
+        if results and results.get("records"):
+            stubs = [p for p in map(renner_from_record, results["records"]) if p]
+            return stubs, results.get("totalNumRecs")
+        log("  ! endpoint JSON sem ResultsList; usando o HTML")
+    except (ScraperError, ValueError) as exc:
+        log(f"  ! endpoint JSON falhou ({exc}); usando o HTML")
+
+    if offset:
+        return [], None
+    resp = fetcher.get(with_query(url, Ns=sort_value))
+    soup = BeautifulSoup(resp.text, "html.parser")
+    try:
+        results = next(find_by_type(next_data(soup), "ResultsList"), None)
+    except ScraperError:
+        results = None
+    if results and results.get("records"):
+        return [p for p in map(renner_from_record, results["records"]) if p], results.get("totalNumRecs")
+
+    stubs: dict[str, Product] = {}
+    item_list = json_ld(soup, "ItemList") or {}
+    for element in item_list.get("itemListElement") or []:
+        item = element.get("item") or {}
+        if item.get("url"):
+            stub = renner_from_json_ld(item, item["url"])
+            if stub.image:
+                stub.image = stub.image.replace("/small/", "/zoom/")
+                stub.images = [stub.image]
+            stubs[stub.url] = stub
+    for match in RENNER_PRODUCT_RE.finditer(resp.text):
+        link = urljoin(RENNER_BASE, match.group(0))
+        stubs.setdefault(link, Product(store="renner", name="", url=link, sku=match.group(1)))
+    return list(stubs.values()), item_list.get("numberOfItems")
+
+
+def scrape_renner(fetcher: Fetcher, url: str, pages: int, sort: str | None, fast: bool) -> tuple[list[Product], str]:
+    parts = urlparse(url)
+    match = RENNER_PRODUCT_RE.search(parts.path)
+    if match:
+        return [renner_product(fetcher, url)], f"produto-{match.group(1)}"
+
+    segments = [p for p in parts.path.split("/") if p and p != "-"]
+    named = [s for s in segments if s not in ("lista", "c", "b", "d") and not s.startswith("N-")]
+    endeca = next((s[2:] for s in segments if s.startswith("N-")), None)
+    slug = "-".join(named) or endeca or dict(parse_qsl(parts.query)).get("Ntt") or "lista"
+
+    sort_value = RENNER_SORTS.get(sort) if sort else None
+    if sort and not sort_value:
+        log(f"[renner] ordenação '{sort}' não existe na Renner; usando a padrão do site")
+
+    stubs: dict[str, Product] = {}
+    for page in range(1, pages + 1):
+        log(f"[renner] página {page}/{pages} da listagem")
+        try:
+            found, total = renner_listing_page(fetcher, url, (page - 1) * RENNER_PAGE_SIZE, sort_value)
+        except ScraperError as exc:
+            if page == 1:
+                raise
+            log(f"  ! {exc} — parando na página {page - 1}")
+            break
+        before = len(stubs)
+        for stub in found:
+            stubs.setdefault(stub.url, stub)
+        new = len(stubs) - before
+        log(f"  {len(found)} produtos, {new} novos (total no site: {total or '?'})")
+        if not new or (total and page * RENNER_PAGE_SIZE >= total):
+            break
+
+    if not stubs:
+        raise ScraperError("Nenhum produto encontrado na listagem da Renner — estrutura mudou?")
+    if fast:
+        return list(stubs.values()), slug
+
+    # O preço da listagem pode estar defasado em relação à página do produto
+    # (promoções entram primeiro lá), então cada produto é reconsultado.
+    products: list[Product] = []
+    for index, stub in enumerate(stubs.values(), 1):
+        log(f"[renner] produto {index}/{len(stubs)}: {stub.name or stub.url}")
+        try:
+            products.append(renner_product(fetcher, stub.url, stub))
+        except ScraperError as exc:
+            log(f"  ! ignorado: {exc}")
+    return products, slug
+
+
+# -------------------------------------------------------------------- saída
+
+
+def detect_store(url: str) -> str:
+    host = urlparse(url).netloc.lower()
+    if host.endswith("riachuelo.com.br"):
+        return "riachuelo"
+    if host.endswith("lojasrenner.com.br"):
+        return "renner"
+    raise ScraperError(f"Loja não suportada: '{host or url}'. Use riachuelo.com.br ou lojasrenner.com.br.")
+
+
+def whatsapp_text(products: list[Product]) -> str:
+    blocks = []
+    for p in products:
+        price = brl(p.price) if p.price is not None else "preço indisponível"
+        if p.on_sale and p.original_price:
+            price += f" (de {brl(p.original_price)} — {p.discount_pct}% OFF)"
+        lines = [f"🏷️ {p.name}", f"💰 {price}", f"🔗 {p.url}"]
+        if p.image:
+            lines.append(f"📸 {p.image}")
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks) + ("\n" if blocks else "")
+
+
+def to_json(products: list[Product], store: str, url: str) -> str:
+    payload = {
+        "store": store,
+        "source_url": url,
+        "scraped_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "count": len(products),
+        "products": [asdict(p) for p in products],
+    }
+    return json.dumps(payload, ensure_ascii=False, indent=2)
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Scraper de produtos da Riachuelo e da Renner.")
+    parser.add_argument("url", help="URL de categoria/listagem ou de produto")
+    parser.add_argument("--pages", type=int, default=1, help="número de páginas da listagem (padrão: 1)")
+    parser.add_argument("--format", choices=["json", "whatsapp", "both"], default="both", dest="fmt")
+    parser.add_argument("--output", help="nome base do arquivo de saída (padrão: gerado automaticamente)")
+    parser.add_argument("--sort", choices=list(RIACHUELO_SORTS), help="ordenação da listagem")
+    parser.add_argument("--min-discount", type=float, default=0, metavar="N", help="desconto mínimo em %%")
+    parser.add_argument("--on-sale", action="store_true", help="só produtos em promoção")
+    parser.add_argument(
+        "--fast",
+        action="store_true",
+        help="Renner: usa só os dados da listagem, sem abrir cada produto (mais rápido; preço pode estar defasado)",
+    )
+    parser.add_argument(
+        "--headless",
+        action="store_true",
+        help="Riachuelo: roda o navegador invisível (pode falhar com Cloudflare; padrão: abre visível)",
+    )
+    args = parser.parse_args(argv)
+    if args.pages < 1:
+        parser.error("--pages deve ser >= 1")
+    return args
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")  # emojis quebram no console cp1252 do Windows
+
+    url = args.url if "://" in args.url else "https://" + args.url
+    fetcher = None
+    pw_fetcher = None
+    try:
+        store = detect_store(url)
+        if store == "riachuelo":
+            pw_fetcher = PlaywrightFetcher(headless=args.headless)
+            log("[riachuelo] abrindo navegador" + (" (headless)" if args.headless else " (visível — aguarde)") + "...")
+            products, slug = scrape_riachuelo(pw_fetcher, url, args.pages, args.sort)
+        else:
+            fetcher = Fetcher(browser_fallback=lambda: PlaywrightFetcher(headless=args.headless))
+            products, slug = scrape_renner(fetcher, url, args.pages, args.sort, args.fast)
+    except ScraperError as exc:
+        log(f"ERRO: {exc}")
+        return 1
+    except KeyboardInterrupt:
+        log("Interrompido.")
+        return 130
+    finally:
+        if pw_fetcher:
+            pw_fetcher.close()
+        if fetcher:
+            fetcher.close()
+
+    total = len(products)
+    if args.on_sale:
+        products = [p for p in products if p.on_sale]
+    if args.min_discount > 0:
+        products = [p for p in products if p.discount_pct >= args.min_discount]
+    log(f"{len(products)} produtos" + (f" (de {total} antes dos filtros)" if len(products) != total else ""))
+
+    if args.output:
+        base = re.sub(r"\.(json|txt)$", "", args.output, flags=re.I)
+    else:
+        safe_slug = re.sub(r"[^a-zA-Z0-9_-]+", "-", slug).strip("-")[:80] or "lista"
+        base = f"{store}_{safe_slug}_{datetime.now():%Y%m%d_%H%M%S}"
+
+    json_out = to_json(products, store, url)
+    text_out = whatsapp_text(products)
+    if args.fmt in ("json", "both"):
+        with open(base + ".json", "w", encoding="utf-8") as fh:
+            fh.write(json_out)
+        log(f"JSON salvo em {base}.json")
+    if args.fmt in ("whatsapp", "both"):
+        with open(base + ".txt", "w", encoding="utf-8") as fh:
+            fh.write(text_out)
+        log(f"WhatsApp salvo em {base}.txt")
+
+    sys.stdout.write(json_out + "\n" if args.fmt == "json" else text_out)
+    return 0 if products else 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
