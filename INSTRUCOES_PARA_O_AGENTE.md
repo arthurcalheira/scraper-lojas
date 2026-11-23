@@ -28,6 +28,7 @@ Ficam **de fora** das duas lojas: pijamas e moda íntima, esportivo/fitness, plu
 
 - Os dois arquivos são atualizados **uma vez por hora**. A Riachuelo começa na hora cheia (minuto 0, horário de Brasília) e o arquivo novo aparece por volta do minuto 30. A Renner é coletada em outro servidor (começa no minuto 45 da hora anterior, leva ~20 min) e é copiada para cá junto, por volta do minuto 30.
 - Por isso o `scraped_at` normal fica entre alguns minutos e ~1h45 atrás.
+- **Riachuelo:** a loja reembaralha a listagem enquanto a coleta anda, e ~15% das peças escapam de cada rodada. Elas continuam no arquivo com os dados da última vez em que foram vistas, por até 3 horas; o campo `seen_at` de cada peça diz quando foi isso. Peça que some da loja de verdade sai do arquivo depois de 3 horas.
 - O arquivo é trocado de uma vez, já completo. Você nunca lê um arquivo pela metade.
 - Se uma coleta falha, o arquivo da hora anterior continua lá. Para saber se os dados estão frescos, use `scraped_at`, e não a data do arquivo.
 - Regra recomendada: com `scraped_at` mais antigo que 3 horas, ainda exiba os produtos, mas trate preço e estoque como possivelmente desatualizados (e registre um aviso no log).
@@ -59,7 +60,8 @@ Ficam **de fora** das duas lojas: pijamas e moda íntima, esportivo/fitness, plu
         "https://static.riachuelo.com.br/RCHLO/16563352004/portrait/c1444baf6b95c543b5d74ae7f9b9a1da178fc243.jpg"
       ],
       "description": null,
-      "category": "feminino > colecao-feminino > calca > calca-jeans > jeans"
+      "category": "feminino > colecao-feminino > calca > calca-jeans > jeans",
+      "seen_at": "2026-11-23T13:05:07-03:00"
     }
   ]
 }
@@ -84,7 +86,8 @@ Cada arquivo tem uma loja só. Uma peça do `renner-feminino.json`:
         "https://img.lojasrenner.com.br/item/931168207/zoom/3.jpg"
       ],
       "description": null,
-      "category": "Feminino > Casacos e Jaquetas"
+      "category": "Feminino > Casacos e Jaquetas",
+      "seen_at": "2026-11-23T14:13:26-03:00"
     }
 ```
 
@@ -118,6 +121,7 @@ Todo produto tem **sempre todos os campos abaixo** (os opcionais vêm como `null
 | `available` | booleano | não | `false` = esgotado |
 | `description` | string | sim | No catálogo completo vem sempre `null` nas duas lojas |
 | `category` | string | raramente | Categoria da loja, da mais ampla à mais específica, separada por ` > `. **Renner**: nomes da loja, ex. `Feminino > Vestidos > Vestido Midi`. **Riachuelo**: nomes curtos, ex. `feminino > colecao-feminino > vestido > vestido-midi`. Use para filtros e vitrines por tipo de peça |
+| `seen_at` | string ISO 8601 com fuso | não | Quando a peça foi vista na loja pela última vez. Normalmente igual ao `scraped_at`; na Riachuelo pode ser até 3 h mais antigo (ver seção 2). Para preço e estoque, quanto mais recente, mais confiável |
 
 Categorias principais hoje — Renner (pelo 2º nível): Blusas e Camisetas, Vestidos, Calças, Bermudas e Shorts, Moda Praia, Saias, Casacos e Jaquetas, Camisas, Body, Moletom e Suéter, Coletes, Macacões e Jardineiras, Macaquinho. Riachuelo (primeiro nome depois de `feminino`/`colecao-feminino`): blusa, calca, camiseta, vestido, praia, short-e-bermuda, saia, camisa, casaco-e-jaqueta, sueter-e-cardigan, macac-o-e-macaquinho, moletom, body, blazer, regata. Uma lista de equivalência entre as duas lojas fica a cargo do app.
 
@@ -194,6 +198,7 @@ export interface Product {
   available: boolean;
   description: string | null;
   category: string | null;  // "Feminino > Vestidos > Vestido Midi"
+  seen_at: string;          // ISO 8601: última vez que a peça foi vista na loja
 }
 
 export interface Feed {

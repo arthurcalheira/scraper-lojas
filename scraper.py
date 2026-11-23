@@ -32,6 +32,9 @@ Cada produto extraído tem EXATAMENTE estes campos:
                              (ex: "Feminino > Vestidos > Vestido Midi"). Renner: só com --completo
                              (senão null). Riachuelo: nomes curtos (ex: "feminino > colecao-feminino
                              > vestido > vestido-midi")
+  seen_at         : str    — Quando a peça foi vista na loja pela última vez (ISO 8601 com fuso).
+                             Igual ao scraped_at, exceto peças mantidas de rodadas anteriores
+                             com --manter-horas
 
 EXEMPLO DE SAÍDA JSON:
 {
@@ -117,6 +120,8 @@ Opções:
   --completo         Catálogo inteiro da listagem (ignora --pages). Falha se vier menos de 90% do total
   --excluir LISTA    Categorias a deixar de fora, separadas por vírgula (Renner: nome da loja;
                      Riachuelo: nome curto, ex. moda-intima)
+  --anterior ARQ     JSON publicado na rodada anterior (para --manter-horas)
+  --manter-horas H   Mantém peças do --anterior que não vieram agora mas foram vistas há < H horas
   --format FORMAT    json | whatsapp | both (padrão: both)
   --output NOME      Nome base dos arquivos de saída
   --sort OPCAO       Ordenação: relevance, release-date, best-sellers, discount, price-asc, price-desc
@@ -173,7 +178,7 @@ import re
 import sys
 import time
 import unicodedata
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime
 from html import unescape
 from typing import Callable
@@ -207,6 +212,10 @@ RENNER_BASE = "https://www.lojasrenner.com.br"
 # horário); no catálogo completo a sessão é renovada antes disso, com uma pausa entre uma e outra.
 RIACHUELO_PAGINAS_POR_SESSAO = 100
 RIACHUELO_PAUSA_ENTRE_SESSOES = 30
+# A Riachuelo reembaralha a ordem da listagem durante os ~30 min de coleta (e ignora o
+# parâmetro de ordenação na URL): ~15% das peças repetem e outras tantas escapam numa
+# rodada. O que escapa é completado com --manter-horas; abaixo disto, algo quebrou de fato.
+RIACHUELO_COBERTURA_MINIMA = 0.8
 
 RIACHUELO_SORTS = {
     "relevance": "asc:relevance",
@@ -258,6 +267,7 @@ class Product:
     images: list[str] = field(default_factory=list)
     description: str | None = None
     category: str | None = None
+    seen_at: str | None = None
 
     def set_prices(self, final, regular) -> None:
         final, regular = to_float(final), to_float(regular)
@@ -656,7 +666,7 @@ def scrape_riachuelo(
         if not items or page >= total_pages:
             break
         page += 1
-    if pages is None and len(products) < site_total * 0.9:
+    if pages is None and len(products) < site_total * RIACHUELO_COBERTURA_MINIMA:
         raise ScraperError(f"catálogo da Riachuelo incompleto: {len(products)} de {site_total}")
     fora = {normalizar(e) for e in excluir if normalizar(e)}
     if fora:
@@ -991,6 +1001,30 @@ def whatsapp_text(products: list[Product]) -> str:
     return "\n\n".join(blocks) + ("\n" if blocks else "")
 
 
+def carregar_recentes(caminho: str, atuais: set[str], agora: datetime, horas: float) -> list[Product]:
+    """Peças do arquivo anterior que não vieram nesta coleta mas foram vistas há menos de `horas`."""
+    try:
+        with open(caminho, encoding="utf-8") as fh:
+            anterior = json.load(fh)
+    except (OSError, ValueError):
+        return []
+    campos = {f.name for f in fields(Product)}
+    mantidas: list[Product] = []
+    for item in anterior.get("products") or []:
+        visto = item.get("seen_at") or anterior.get("scraped_at")
+        try:
+            idade = (agora - datetime.fromisoformat(visto)).total_seconds()
+        except (TypeError, ValueError):
+            continue
+        if item.get("url") in atuais or idade > horas * 3600:
+            continue
+        dados = {k: v for k, v in item.items() if k in campos}
+        dados["seen_at"] = visto
+        mantidas.append(Product(**dados))
+    log(f"{len(mantidas)} peças mantidas do arquivo anterior (vistas nas últimas {horas:g}h)")
+    return mantidas
+
+
 def to_json(products: list[Product], store: str, url: str) -> str:
     payload = {
         "store": store,
@@ -1035,6 +1069,19 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "Renner (com --completo): nome da loja, ex. \"Acessórios,Esportivo\". Riachuelo: nome curto "
         "da categoria, ex. \"moda-intima,esporte-fitness\". A peça sai se estiver em qualquer uma delas",
     )
+    parser.add_argument(
+        "--anterior",
+        metavar="ARQUIVO",
+        help="JSON publicado na rodada anterior; usado com --manter-horas",
+    )
+    parser.add_argument(
+        "--manter-horas",
+        type=float,
+        default=0,
+        metavar="H",
+        help="mantém peças do --anterior que não vieram agora mas foram vistas há menos de H horas "
+        "(campo seen_at guarda quando cada peça foi vista)",
+    )
     args = parser.parse_args(argv)
     if args.pages < 1:
         parser.error("--pages deve ser >= 1")
@@ -1072,6 +1119,12 @@ def main(argv: list[str] | None = None) -> int:
             pw_fetcher.close()
         if fetcher:
             fetcher.close()
+
+    agora = datetime.now().astimezone()
+    for product in products:
+        product.seen_at = agora.isoformat(timespec="seconds")
+    if args.anterior and args.manter_horas > 0:
+        products += carregar_recentes(args.anterior, {p.url for p in products}, agora, args.manter_horas)
 
     total = len(products)
     if args.on_sale:
