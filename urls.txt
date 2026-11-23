@@ -4,4 +4,6 @@
 # A Renner não entra aqui: ela vem do serviço no Easypanel (ver urls_renner.txt).
 
 # --excluir: nomes curtos da Riachuelo (aparecem no campo category), sem espaços.
-riachuelo-feminino https://www.riachuelo.com.br/feminino --completo --excluir moda-intima,pijamas,lingerieprimavera,esporte-fitness,acessorios,calcados,plus-size
+# --sort price-asc: a ordem "relevância" é reembaralhada durante os ~30 min de coleta e
+# gerava ~15% de peças repetidas/perdidas; a ordem por preço fica quase parada.
+riachuelo-feminino https://www.riachuelo.com.br/feminino --completo --sort price-asc --excluir moda-intima,pijamas,lingerieprimavera,esporte-fitness,acessorios,calcados,plus-size

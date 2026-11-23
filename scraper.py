@@ -203,9 +203,9 @@ DELAY_RANGE = (1.0, 3.0)
 RIACHUELO_BASE = "https://www.riachuelo.com.br"
 RENNER_BASE = "https://www.lojasrenner.com.br"
 
-# O Cloudflare da Riachuelo barra a sessão do navegador depois de ~186 páginas; no catálogo
-# completo a sessão é renovada antes disso, com uma pausa entre uma e outra.
-RIACHUELO_PAGINAS_POR_SESSAO = 150
+# O Cloudflare da Riachuelo barra a sessão do navegador depois de ~150-186 páginas (varia com o
+# horário); no catálogo completo a sessão é renovada antes disso, com uma pausa entre uma e outra.
+RIACHUELO_PAGINAS_POR_SESSAO = 100
 RIACHUELO_PAUSA_ENTRE_SESSOES = 30
 
 RIACHUELO_SORTS = {
