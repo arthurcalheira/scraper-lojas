@@ -29,7 +29,9 @@ O agente dela (OpenBot) precisa achar no VPS o **catálogo completo** de **Renne
 ## Situação em 2026-11-23 13:10
 - Hostinger atualizada: Riachuelo `--completo` com `--excluir` e sessão renovada a cada 150 páginas. Teste real: 384 páginas, 2 renovações, 0 bloqueios, 28 min, 7.544 peças (1.508 excluídas). Já publicado em /srv/catalogo.
 - Usuária decidiu usar mais sessões, ciente do risco de bloqueio do IP pela Riachuelo.
-- Renner `--completo --excluir`: teste local 12.375 peças (6.363 excluídas), 20 min. Código no GitHub; **falta Deploy do scraper-renner no Easypanel (clique da usuária)**. Até lá, /srv/catalogo/renner-feminino.json tem só 48 peças.
+- Renner `--completo --excluir` em produção (Deploy feito pela usuária). Primeira coleta: 12.364 peças, pronta 14:13.
+- **Primeira rodada automática completa (14:00–14:31): 0 falhas.** Riachuelo 7.544 peças (2 renovações de sessão, sem bloqueio) + Renner 12.364 baixada. Lido pelo usuário `openbot`: 100% com categoria.
+- A acompanhar: bloqueio de IP pela Riachuelo com ~385 páginas/hora (log em /root/scraper/logs/cron.log).
 - Sobram 30 peças "Masculino" e 1 "Casa e Decoração" na Renner (não foram pedidas para excluir).
 
 ## Próximo passo (antigo, referência)
