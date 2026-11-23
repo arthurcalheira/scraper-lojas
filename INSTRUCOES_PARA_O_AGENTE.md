@@ -1,6 +1,6 @@
-# Dados de produtos Riachuelo, Renner e C&A — instruções para o agente
+# Catálogo Riachuelo e Renner — instruções para o agente
 
-Você vai usar produtos de moda das lojas Riachuelo e Renner (C&A em breve). Os dados já vêm prontos de um scraper que roda de hora em hora e grava arquivos JSON numa pasta deste mesmo servidor. **Você só lê esses arquivos.** Nunca acesse os sites das lojas nem rode o scraper.
+Você vai usar o catálogo de moda feminina das lojas Riachuelo e Renner. Os dados já vêm prontos de um scraper que roda de hora em hora e grava arquivos JSON numa pasta deste mesmo servidor. **Você só lê esses arquivos.** Nunca acesse os sites das lojas nem rode o scraper.
 
 ## 1. Onde estão os dados
 
@@ -12,18 +12,22 @@ PASTA = /srv/catalogo
 
 Cada coleta vira dois arquivos, `<nome>.json` (dados) e `<nome>.txt` (texto pronto para WhatsApp):
 
-| Arquivo | Conteúdo hoje |
-|---|---|
-| `/srv/catalogo/riachuelo-feminino.json` | Riachuelo, feminino, ~48 produtos mais relevantes |
-| `/srv/catalogo/renner-feminino.json` | Renner, feminino, ~48 produtos mais relevantes |
+| Arquivo | Conteúdo | Tamanho |
+|---|---|---|
+| `/srv/catalogo/riachuelo-feminino.json` | Catálogo feminino **completo** da Riachuelo, ~7.500 peças | ~9 MB |
+| `/srv/catalogo/renner-feminino.json` | Catálogo feminino **completo** da Renner, ~12.400 peças | ~8 MB |
 
-- **Descubra os arquivos listando a pasta** (`/srv/catalogo/*.json`), em vez de fixar nomes no código. Vão entrar novos arquivos no padrão `<loja>-<categoria>.json` (C&A e o catálogo completo de cada loja).
+Ficam **de fora** das duas lojas: pijamas e moda íntima, esportivo/fitness, plus size, calçados e acessórios (bolsas, bijuterias, óculos etc.). Se um produto desses tipos aparecer, é erro de categoria da loja: pode ignorar.
+
+- **Descubra os arquivos listando a pasta** (`/srv/catalogo/*.json`), em vez de fixar nomes no código. Novos arquivos seguem o padrão `<loja>-<categoria>.json`.
+- **Os arquivos são grandes**: leia uma vez, guarde em memória ou no seu banco, e releia só quando `scraped_at` mudar.
 - **Ignore a subpasta `.tmp`**: é área de trabalho do scraper.
 - Não grave nada em `/srv/catalogo`: o scraper sobrescreve os arquivos a cada hora.
 
 ## 2. Atualização
 
-- A coleta roda a cada hora cheia (minuto 0, horário de Brasília) e leva poucos minutos. Os dados da Renner chegam com até ~20 minutos de defasagem (são coletados em outro servidor e copiados para cá).
+- Os dois arquivos são atualizados **uma vez por hora**. A Riachuelo começa na hora cheia (minuto 0, horário de Brasília) e o arquivo novo aparece por volta do minuto 30. A Renner é coletada em outro servidor (começa no minuto 45 da hora anterior, leva ~20 min) e é copiada para cá junto, por volta do minuto 30.
+- Por isso o `scraped_at` normal fica entre alguns minutos e ~1h45 atrás.
 - O arquivo é trocado de uma vez, já completo. Você nunca lê um arquivo pela metade.
 - Se uma coleta falha, o arquivo da hora anterior continua lá. Para saber se os dados estão frescos, use `scraped_at`, e não a data do arquivo.
 - Regra recomendada: com `scraped_at` mais antigo que 3 horas, ainda exiba os produtos, mas trate preço e estoque como possivelmente desatualizados (e registre um aviso no log).
@@ -35,8 +39,8 @@ Cada coleta vira dois arquivos, `<nome>.json` (dados) e `<nome>.txt` (texto pron
 {
   "store": "riachuelo",
   "source_url": "https://www.riachuelo.com.br/feminino",
-  "scraped_at": "2026-11-17T20:00:30-03:00",
-  "count": 48,
+  "scraped_at": "2026-11-23T13:05:07-03:00",
+  "count": 7544,
   "products": [
     {
       "store": "riachuelo",
@@ -54,7 +58,8 @@ Cada coleta vira dois arquivos, `<nome>.json` (dados) e `<nome>.txt` (texto pron
         "https://static.riachuelo.com.br/RCHLO/16563352004/portrait/e1bff9b19fd756611b051f340fd9287ac8cb34a9.jpg",
         "https://static.riachuelo.com.br/RCHLO/16563352004/portrait/c1444baf6b95c543b5d74ae7f9b9a1da178fc243.jpg"
       ],
-      "description": null
+      "description": null,
+      "category": "feminino > colecao-feminino > calca > calca-jeans > jeans"
     },
     {
       "store": "renner",
@@ -69,10 +74,10 @@ Cada coleta vira dois arquivos, `<nome>.json` (dados) e `<nome>.txt` (texto pron
       "sku": "931168186",
       "available": true,
       "images": [
-        "https://img.lojasrenner.com.br/item/931168207/zoom/3.jpg",
-        "https://img.lojasrenner.com.br/item/931168207/zoom/4.jpg"
+        "https://img.lojasrenner.com.br/item/931168207/zoom/3.jpg"
       ],
-      "description": "Jaqueta com modelo parka confeccionada em algodão certificado BCI em jeans estruturado."
+      "description": null,
+      "category": "Feminino > Casacos e Jaquetas"
     }
   ]
 }
@@ -98,7 +103,7 @@ Todo produto tem **sempre todos os campos abaixo** (os opcionais vêm como `null
 | `name` | string | não | Nome como aparece na loja; já inclui cor/marca em alguns casos |
 | `url` | string | não | Página do produto na loja. **Identificador único do produto** (ver seção 4) |
 | `image` | string (URL) | raramente | Foto principal, na maior resolução disponível |
-| `images` | lista de URLs | não (pode ser vazia) | Todas as fotos; normalmente a primeira é a mesma de `image` |
+| `images` | lista de URLs | não (pode ser vazia) | Fotos da peça; a primeira é a mesma de `image`. Riachuelo traz várias; Renner traz só a principal |
 | `price` | número (reais) | raramente | Preço que a cliente paga hoje. Ex.: `169.99` = R$ 169,99 |
 | `original_price` | número (reais) | sim | Preço "de", só quando há desconto. `null` sem promoção |
 | `discount_pct` | inteiro 0–100 | não | `(original_price − price) / original_price × 100`, arredondado. `0` sem promoção |
@@ -106,13 +111,16 @@ Todo produto tem **sempre todos os campos abaixo** (os opcionais vêm como `null
 | `brand` | string | sim | Marca (ex.: "Pool Jeans", "Blue Steel") |
 | `sku` | string | sim | Código do modelo na loja. **Não é único** (ver seção 4) |
 | `available` | booleano | não | `false` = esgotado |
-| `description` | string | sim | Texto puro, sem HTML. Riachuelo vem `null`; Renner vem preenchida |
+| `description` | string | sim | No catálogo completo vem sempre `null` nas duas lojas |
+| `category` | string | raramente | Categoria da loja, da mais ampla à mais específica, separada por ` > `. **Renner**: nomes da loja, ex. `Feminino > Vestidos > Vestido Midi`. **Riachuelo**: nomes curtos, ex. `feminino > colecao-feminino > vestido > vestido-midi`. Use para filtros e vitrines por tipo de peça |
 
-Nos dados reais de hoje: a maioria dos produtos está sem promoção (80–95%, com `original_price: null`); na Renner, cerca de 1 em 6 está esgotado.
+Categorias principais hoje — Renner (pelo 2º nível): Blusas e Camisetas, Vestidos, Calças, Bermudas e Shorts, Moda Praia, Saias, Casacos e Jaquetas, Camisas, Body, Moletom e Suéter, Coletes, Macacões e Jardineiras, Macaquinho. Riachuelo (primeiro nome depois de `feminino`/`colecao-feminino`): blusa, calca, camiseta, vestido, praia, short-e-bermuda, saia, camisa, casaco-e-jaqueta, sueter-e-cardigan, macac-o-e-macaquinho, moletom, body, blazer, regata. Uma lista de equivalência entre as duas lojas fica a cargo do app.
+
+Nos dados reais de hoje: cerca de 60–70% das peças estão em promoção (`on_sale: true`); na Renner ~8% estão esgotadas, e a Riachuelo só lista peças com estoque.
 
 ## 4. Regras para o app
 
-1. **Chave única é `url`**, não `sku`. A mesma peça em cores diferentes compartilha o `sku` (na Riachuelo, 6 de 48 produtos repetem `sku`). Se for salvar em banco, faça *upsert* por `url`.
+1. **Chave única é `url`**, não `sku`. A mesma peça em cores diferentes compartilha o `sku`. Se for salvar em banco, faça *upsert* por `url`.
 2. **Juntar lojas:** carregue todos os arquivos e concatene `products`. Use o campo `store` para filtro/selo da loja.
 3. **Preço:** formate em pt-BR (`R$ 1.234,56`). Se `price` for `null`, mostre "preço indisponível" e não mostre o produto em listas ordenadas por preço.
 4. **Promoção:** mostre o preço riscado e o selo `-NN%` só quando `on_sale` for `true`. Não recalcule desconto.
@@ -164,7 +172,7 @@ Tipos e leitura em TypeScript (Node):
 ```ts
 import { readdir, readFile } from "node:fs/promises";
 
-export type Store = "riachuelo" | "renner" | "cea";
+export type Store = "riachuelo" | "renner";
 
 export interface Product {
   store: Store;
@@ -180,6 +188,7 @@ export interface Product {
   sku: string | null;       // não é único
   available: boolean;
   description: string | null;
+  category: string | null;  // "Feminino > Vestidos > Vestido Midi"
 }
 
 export interface Feed {

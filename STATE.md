@@ -26,7 +26,13 @@ O agente dela (OpenBot) precisa achar no VPS o **catálogo completo** de **Renne
 - Categorias Riachuelo (filtro "Categoria"): FEMININO 5751, PRAIA 707, INTIMA 612, BODY WORK 333, Calçados/Bolsas/Acessórios 187, FANLAB 30, CASA 3. Não há categoria plus size.
 - Código do --completo commitado localmente (cb0e58b) mas ainda não enviado ao GitHub nem aos servidores.
 
-## Próximo passo
+## Situação em 2026-11-23 13:10
+- Hostinger atualizada: Riachuelo `--completo` com `--excluir` e sessão renovada a cada 150 páginas. Teste real: 384 páginas, 2 renovações, 0 bloqueios, 28 min, 7.544 peças (1.508 excluídas). Já publicado em /srv/catalogo.
+- Usuária decidiu usar mais sessões, ciente do risco de bloqueio do IP pela Riachuelo.
+- Renner `--completo --excluir`: teste local 12.375 peças (6.363 excluídas), 20 min. Código no GitHub; **falta Deploy do scraper-renner no Easypanel (clique da usuária)**. Até lá, /srv/catalogo/renner-feminino.json tem só 48 peças.
+- Sobram 30 peças "Masculino" e 1 "Casa e Decoração" na Renner (não foram pedidas para excluir).
+
+## Próximo passo (antigo, referência)
 1. Catálogo completo Renner (subdivisão por refinamentos, `Nrpp=1000`, `--fast` sem abrir cada produto) no serviço do Easypanel, 1x/dia; corrigir `--pages` da Renner para usar `Nrpp`.
 2. Catálogo completo Riachuelo (1x/dia, madrugada; ~400 páginas).
 3. C&A: estudar o site e implementar.
