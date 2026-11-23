@@ -3,4 +3,4 @@
 # Linhas começando com # são ignoradas.
 # A Renner não entra aqui: ela vem do serviço no Easypanel (ver urls_renner.txt).
 
-riachuelo-feminino https://www.riachuelo.com.br/feminino --pages 2
+riachuelo-feminino https://www.riachuelo.com.br/feminino --completo

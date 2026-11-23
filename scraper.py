@@ -27,7 +27,7 @@ Cada produto extraído tem EXATAMENTE estes campos:
   available       : bool   — True se tem estoque, False se esgotado
   images          : list   — Lista de TODAS as URLs de imagem do produto (várias fotos/ângulos)
   description     : str?   — Descrição em texto puro (sem HTML). Sempre presente; null quando a loja
-                             não forneceu (listagem da Riachuelo e Renner com --fast vêm null)
+                             não forneceu (listagem da Riachuelo e Renner com --fast/--completo vêm null)
 
 EXEMPLO DE SAÍDA JSON:
 {
@@ -109,7 +109,8 @@ Exemplos:
   python scraper.py https://www.lojasrenner.com.br/p/jaqueta-parka/-/A-931168186-br.lr
 
 Opções:
-  --pages N          Número de páginas a extrair (padrão: 1, cada página ~24 produtos)
+  --pages N          Número de páginas a extrair (padrão: 1; Riachuelo 24 produtos/página, Renner 48)
+  --completo         Catálogo inteiro da listagem (ignora --pages). Falha se vier menos de 90% do total
   --format FORMAT    json | whatsapp | both (padrão: both)
   --output NOME      Nome base dos arquivos de saída
   --sort OPCAO       Ordenação: relevance, release-date, best-sellers, discount, price-asc, price-desc
@@ -141,7 +142,9 @@ RIACHUELO:
   - Paginação: query param ?page=N
 
 RENNER:
-  - Listagem via API Endeca: /react/lista/-/N-{id}?No={offset} (JSON)
+  - Listagem via API Endeca: /react/lista/-/N-{id}?Nrpp={qtd} (JSON). A API ignora o deslocamento
+    (No/Nao) e devolve no máximo 1000 itens; o catálogo completo divide a busca pelos filtros
+    (RefinementMenu: categoria, marca, cor, tamanho) até cada parte ter <= 1000 e junta por URL.
   - Fallback: HTML com links /p/{slug}/-/A-{id}-br.lr + JSON-LD <script type="application/ld+json">
   - Produto: __NEXT_DATA__.props.pageProps.product (objeto)
   - Fallback: API REST /rest/model/lrsa/api/CatalogActor/productBoxDataDesk
@@ -211,6 +214,15 @@ RENNER_SORTS = {
 }
 RENNER_PRODUCT_RE = re.compile(r"/p/[^\"'\s<>?]+?/-/A-(\d+)-br\.lr")
 RENNER_PAGE_SIZE = 48
+# A API da Renner ignora o deslocamento (No/Nao) e devolve no máximo 1000 itens por
+# consulta (Nrpp); para passar disso, a busca é dividida pelos filtros da própria loja.
+RENNER_MAX_POR_CONSULTA = 1000
+RENNER_FILTROS = (
+    "product.category",
+    "dim.product.attribute.brand",
+    "dim.sku.attribute.parentcolor",
+    "dim.sku.attribute.size.clean",
+)
 RENNER_BOX_API = "/rest/model/lrsa/api/CatalogActor/productBoxDataDesk"
 
 
@@ -373,6 +385,13 @@ class PlaywrightFetcher:
             Object.defineProperty(navigator, 'plugins', {get: () => [1, 2, 3, 4, 5]});
             window.chrome = {runtime: {}};
         """)
+        # imagens, mídia e fontes não servem para ler o __NEXT_DATA__ e pesariam no servidor
+        self._context.route(
+            "**/*",
+            lambda route: route.abort()
+            if route.request.resource_type in ("image", "media", "font")
+            else route.continue_(),
+        )
         self._page = self._context.new_page()
         self._first = True
 
@@ -550,18 +569,22 @@ def riachuelo_from_product(data: dict, url: str) -> Product:
     return product
 
 
-def scrape_riachuelo(fetcher: Fetcher, url: str, pages: int, sort: str | None) -> tuple[list[Product], str]:
+def scrape_riachuelo(fetcher: Fetcher, url: str, pages: int | None, sort: str | None) -> tuple[list[Product], str]:
+    """pages=None percorre todas as páginas; aí qualquer falha aborta, para não publicar catálogo pela metade."""
     slug = "-".join(p for p in urlparse(url).path.split("/") if p) or "home"
     sort_value = RIACHUELO_SORTS.get(sort) if sort else None
     products: list[Product] = []
+    seen: set[str] = set()
     page = 1
-    while page <= pages:
+    last = pages
+    site_total = 0
+    while last is None or page <= last:
         page_url = with_query(url, page=page if page > 1 else None, sort=sort_value)
-        log(f"[riachuelo] página {page}/{pages}: {page_url}")
+        log(f"[riachuelo] página {page}/{last or '?'}: {page_url}")
         try:
             props = page_props(fetcher.soup(page_url))
         except ScraperError as exc:
-            if page == 1:
+            if page == 1 or pages is None:
                 raise
             log(f"  ! {exc} — parando na página {page - 1}")
             break
@@ -581,13 +604,19 @@ def scrape_riachuelo(fetcher: Fetcher, url: str, pages: int, sort: str | None) -
                 log(f"  ! produto ignorado ({exc})")
                 continue
             # a listagem repete itens entre páginas quando a ordenação muda no meio da coleta
-            if product.url not in {p.url for p in products}:
+            if product.url not in seen:
+                seen.add(product.url)
                 products.append(product)
         total_pages = showcase.get("totalPages") or 1
-        log(f"  {len(items)} produtos (total no site: {showcase.get('total', '?')}, {total_pages} páginas)")
+        site_total = showcase.get("total") or site_total
+        if pages is None:
+            last = total_pages
+        log(f"  {len(items)} produtos (total no site: {site_total or '?'}, {total_pages} páginas)")
         if not items or page >= total_pages:
             break
         page += 1
+    if pages is None and len(products) < site_total * 0.9:
+        raise ScraperError(f"catálogo da Riachuelo incompleto: {len(products)} de {site_total}")
     return products, slug
 
 
@@ -716,18 +745,17 @@ def renner_product(fetcher: Fetcher, url: str, base: Product | None = None) -> P
     raise ScraperError(f"Não foi possível extrair o produto {url}")
 
 
-def renner_listing_page(fetcher: Fetcher, url: str, offset: int, sort_value: str | None) -> tuple[list[Product], int | None]:
-    """Devolve (produtos resumidos, total de registros) de uma página da listagem."""
-    parts = urlparse(url)
-    # O HTML ignora o offset "No" (o site pagina via "carregar mais"); o endpoint
-    # /react devolve o mesmo conteúdo Endeca em JSON e respeita No/Ns.
-    api_url = with_query(
-        urlunparse(parts._replace(path="/react" + parts.path)),
-        No=offset or None,
-        Ns=sort_value,
-    )
+def renner_consulta(fetcher: Fetcher, path: str, nrpp: int, sort_value: str | None) -> dict:
+    """Conteúdo Endeca (JSON) de uma listagem: o endpoint /react devolve o mesmo que o HTML."""
+    api_url = with_query(urljoin(RENNER_BASE, "/react" + path), Nrpp=nrpp, Ns=sort_value)
+    return fetcher.get(api_url, headers={"Accept": "application/json"}).json()
+
+
+def renner_listing_page(fetcher: Fetcher, url: str, nrpp: int, sort_value: str | None) -> tuple[list[Product], int | None]:
+    """Devolve (produtos resumidos, total de registros) dos primeiros `nrpp` itens da listagem."""
+    path = urlunparse(urlparse(url)._replace(scheme="", netloc=""))
     try:
-        content = fetcher.get(api_url, headers={"Accept": "application/json"}).json()
+        content = renner_consulta(fetcher, path, nrpp, sort_value)
         results = next(find_by_type(content, "ResultsList"), None)
         if results and results.get("records"):
             stubs = [p for p in map(renner_from_record, results["records"]) if p]
@@ -736,8 +764,6 @@ def renner_listing_page(fetcher: Fetcher, url: str, offset: int, sort_value: str
     except (ScraperError, ValueError) as exc:
         log(f"  ! endpoint JSON falhou ({exc}); usando o HTML")
 
-    if offset:
-        return [], None
     resp = fetcher.get(with_query(url, Ns=sort_value))
     soup = BeautifulSoup(resp.text, "html.parser")
     try:
@@ -763,7 +789,59 @@ def renner_listing_page(fetcher: Fetcher, url: str, offset: int, sort_value: str
     return list(stubs.values()), item_list.get("numberOfItems")
 
 
-def scrape_renner(fetcher: Fetcher, url: str, pages: int, sort: str | None, fast: bool) -> tuple[list[Product], str]:
+def renner_catalogo_completo(fetcher: Fetcher, url: str, sort_value: str | None) -> list[Product]:
+    """Todos os produtos da listagem: divide pelos filtros da loja até cada parte caber numa consulta."""
+    produtos: dict[str, Product] = {}
+    estado = {"consultas": 0, "esperado": None}
+    visitados: set[str] = set()
+
+    def visitar(path: str, nivel: int, rotulo: str) -> None:
+        visitados.add(path)
+        estado["consultas"] += 1
+        if estado["consultas"] > 500:
+            raise ScraperError("catálogo da Renner pediu consultas demais — estrutura mudou?")
+        content = renner_consulta(fetcher, path, RENNER_MAX_POR_CONSULTA, sort_value)
+        results = next(find_by_type(content, "ResultsList"), None) or {}
+        total = results.get("totalNumRecs") or 0
+        if estado["esperado"] is None:
+            estado["esperado"] = total
+        antes = len(produtos)
+        for product in filter(None, map(renner_from_record, results.get("records") or [])):
+            produtos.setdefault(product.url, product)
+        log(f"[renner] {rotulo}: {total} no site, +{len(produtos) - antes} novos (acumulado {len(produtos)})")
+        if total <= RENNER_MAX_POR_CONSULTA:
+            return
+        menus = {m.get("dimensionName"): m.get("refinements") or [] for m in find_by_type(content, "RefinementMenu")}
+        for i in range(nivel, len(RENNER_FILTROS)):
+            hierarquico = RENNER_FILTROS[i] == "product.category"
+            filtros = []
+            for r in menus.get(RENNER_FILTROS[i], []):
+                nav, count = r.get("navigationState") or "", r.get("count") or 0
+                # navigationState vem como "/<slug>/-/N-..."; o endpoint /react só aceita "/lista/-/N-..."
+                caminho = "/lista/-/" + nav.split("/-/", 1)[1] if "/-/" in nav else nav
+                # categoria com o mesmo total ainda abre subcategorias; nos outros filtros o total
+                # tem que encolher. "visitados" impede laço infinito.
+                if caminho and count > 0 and (count < total or hierarquico) and caminho not in visitados:
+                    filtros.append((caminho, r.get("label")))
+            if filtros:
+                proximo = i if hierarquico else i + 1
+                for caminho, label in filtros:
+                    if caminho not in visitados:
+                        visitar(caminho, proximo, f"{rotulo} > {label}")
+                return
+        log(f"  ! {rotulo}: sem filtro para dividir; ficam só {RENNER_MAX_POR_CONSULTA} de {total}")
+
+    visitar(urlunparse(urlparse(url)._replace(scheme="", netloc="")), 0, "catálogo")
+    esperado = estado["esperado"] or 0
+    log(f"[renner] catálogo: {len(produtos)} produtos de {esperado} no site, em {estado['consultas']} consultas")
+    if len(produtos) < esperado * 0.9:
+        raise ScraperError(f"catálogo da Renner incompleto: {len(produtos)} de {esperado}")
+    return list(produtos.values())
+
+
+def scrape_renner(
+    fetcher: Fetcher, url: str, pages: int, sort: str | None, fast: bool, completo: bool = False
+) -> tuple[list[Product], str]:
     parts = urlparse(url)
     match = RENNER_PRODUCT_RE.search(parts.path)
     if match:
@@ -778,23 +856,17 @@ def scrape_renner(fetcher: Fetcher, url: str, pages: int, sort: str | None, fast
     if sort and not sort_value:
         log(f"[renner] ordenação '{sort}' não existe na Renner; usando a padrão do site")
 
+    if completo:
+        # catálogo inteiro fica só com os dados da listagem: abrir cada produto levaria horas
+        return renner_catalogo_completo(fetcher, url, sort_value), slug
+
+    nrpp = min(pages * RENNER_PAGE_SIZE, RENNER_MAX_POR_CONSULTA)
+    log(f"[renner] listagem: primeiros {nrpp} produtos")
+    found, total = renner_listing_page(fetcher, url, nrpp, sort_value)
     stubs: dict[str, Product] = {}
-    for page in range(1, pages + 1):
-        log(f"[renner] página {page}/{pages} da listagem")
-        try:
-            found, total = renner_listing_page(fetcher, url, (page - 1) * RENNER_PAGE_SIZE, sort_value)
-        except ScraperError as exc:
-            if page == 1:
-                raise
-            log(f"  ! {exc} — parando na página {page - 1}")
-            break
-        before = len(stubs)
-        for stub in found:
-            stubs.setdefault(stub.url, stub)
-        new = len(stubs) - before
-        log(f"  {len(found)} produtos, {new} novos (total no site: {total or '?'})")
-        if not new or (total and page * RENNER_PAGE_SIZE >= total):
-            break
+    for stub in found:
+        stubs.setdefault(stub.url, stub)
+    log(f"  {len(stubs)} produtos (total no site: {total or '?'})")
 
     if not stubs:
         raise ScraperError("Nenhum produto encontrado na listagem da Renner — estrutura mudou?")
@@ -868,6 +940,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Riachuelo: roda o navegador invisível (pode falhar com Cloudflare; padrão: abre visível)",
     )
+    parser.add_argument(
+        "--completo",
+        action="store_true",
+        help="catálogo inteiro da listagem (ignora --pages). Renner: só dados da listagem. "
+        "Se não vier pelo menos 90%% do total do site, falha em vez de gravar catálogo pela metade",
+    )
     args = parser.parse_args(argv)
     if args.pages < 1:
         parser.error("--pages deve ser >= 1")
@@ -888,10 +966,10 @@ def main(argv: list[str] | None = None) -> int:
         if store == "riachuelo":
             pw_fetcher = PlaywrightFetcher(headless=args.headless)
             log("[riachuelo] abrindo navegador" + (" (headless)" if args.headless else " (visível — aguarde)") + "...")
-            products, slug = scrape_riachuelo(pw_fetcher, url, args.pages, args.sort)
+            products, slug = scrape_riachuelo(pw_fetcher, url, None if args.completo else args.pages, args.sort)
         else:
             fetcher = Fetcher(browser_fallback=lambda: PlaywrightFetcher(headless=args.headless))
-            products, slug = scrape_renner(fetcher, url, args.pages, args.sort, args.fast)
+            products, slug = scrape_renner(fetcher, url, args.pages, args.sort, args.fast, args.completo)
     except ScraperError as exc:
         log(f"ERRO: {exc}")
         return 1

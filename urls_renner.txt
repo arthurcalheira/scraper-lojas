@@ -1,4 +1,4 @@
 # Coletas da Renner rodadas no Easypanel: <nome_do_arquivo> <url> [opções do scraper.py]
 # Ficam fora do urls.txt porque a Renner bloqueia a listagem para o IP do VPS principal.
 
-renner-feminino https://www.lojasrenner.com.br/lista/-/N-1cedzlv --pages 2
+renner-feminino https://www.lojasrenner.com.br/lista/-/N-1cedzlv --completo

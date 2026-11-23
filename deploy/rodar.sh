@@ -30,7 +30,7 @@ while IFS= read -r linha; do
   # O xvfb-run do Ubuntu joga o stderr do programa no stdout; por isso o stdout do scraper
   # é descartado dentro do sh -c e o que sai do xvfb-run são só as mensagens.
   # shellcheck disable=SC2086
-  if timeout 20m xvfb-run -a sh -c 'exec python scraper.py "$@" > /dev/null' _ \
+  if timeout 50m xvfb-run -a sh -c 'exec python scraper.py "$@" > /dev/null' _ \
       "$url" $resto --format both --output "$TMP/$nome" < /dev/null > "$err" 2>&1; then
     cat "$err"
     publicar "$nome"
@@ -38,7 +38,7 @@ while IFS= read -r linha; do
     rc=$?
     cat "$err"
     motivo="$(grep -E 'ERRO|!' "$err" | tail -1)"
-    [[ $rc -eq 124 ]] && motivo="passou de 20 minutos"
+    [[ $rc -eq 124 ]] && motivo="passou de 50 minutos"
     echo "FALHOU: $nome (arquivo anterior mantido) — código $rc — ${motivo:-sem mensagem}"
     falhas=$((falhas + 1))
   fi
