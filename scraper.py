@@ -213,9 +213,10 @@ RENNER_BASE = "https://www.lojasrenner.com.br"
 RIACHUELO_PAGINAS_POR_SESSAO = 100
 RIACHUELO_PAUSA_ENTRE_SESSOES = 30
 # A Riachuelo reembaralha a ordem da listagem durante os ~30 min de coleta (e ignora o
-# parâmetro de ordenação na URL): ~15% das peças repetem e outras tantas escapam numa
-# rodada. O que escapa é completado com --manter-horas; abaixo disto, algo quebrou de fato.
-RIACHUELO_COBERTURA_MINIMA = 0.8
+# parâmetro de ordenação na URL), pior a cada sessão renovada: 15-25% das peças repetem e
+# outras tantas escapam numa rodada. O que escapa é completado com --manter-horas; abaixo
+# disto, algo quebrou de fato.
+RIACHUELO_COBERTURA_MINIMA = 0.7
 
 RIACHUELO_SORTS = {
     "relevance": "asc:relevance",
