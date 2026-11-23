@@ -16,7 +16,8 @@ sudo .venv/bin/playwright install-deps chromium
 .venv/bin/playwright install chromium
 
 chmod +x deploy/rodar.sh
-mkdir -p saida logs
+mkdir -p logs
+sudo install -d -m 755 /srv/catalogo
 
 LINHA="0 * * * * flock -n /tmp/scraper.lock $DIR/deploy/rodar.sh >> $DIR/logs/cron.log 2>&1"
 ( crontab -l 2>/dev/null | grep -v "$DIR/deploy/rodar.sh" ; echo "$LINHA" ) | crontab -

@@ -4,8 +4,19 @@ set -uo pipefail
 
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$DIR"
-mkdir -p saida saida/.tmp logs
+# Fora de /root (que é 700) para o OpenBot, que roda como outro usuário, conseguir ler.
+SAIDA="${SAIDA:-/srv/catalogo}"
+TMP="$SAIDA/.tmp"
+mkdir -p "$TMP" logs
+chmod 755 "$SAIDA"
+umask 022
 source .venv/bin/activate
+
+publicar() {  # troca atômica: quem lê $SAIDA nunca pega arquivo pela metade
+  mv -f "$TMP/$1.json" "$SAIDA/$1.json"
+  mv -f "$TMP/$1.txt" "$SAIDA/$1.txt"
+  echo "ok: $SAIDA/$1.json"
+}
 
 echo "=== $(date '+%Y-%m-%d %H:%M:%S') início ==="
 falhas=0
@@ -14,18 +25,15 @@ while IFS= read -r linha; do
   read -r nome url resto <<< "$linha"
   [[ -z "${nome:-}" || "$nome" == \#* ]] && continue
   echo "--- $nome"
-  err="saida/.tmp/$nome.err"
+  err="$TMP/$nome.err"
   # xvfb-run: tela virtual, porque a Riachuelo só passa no Cloudflare com navegador visível.
   # O xvfb-run do Ubuntu joga o stderr do programa no stdout; por isso o stdout do scraper
   # é descartado dentro do sh -c e o que sai do xvfb-run são só as mensagens.
   # shellcheck disable=SC2086
   if timeout 20m xvfb-run -a sh -c 'exec python scraper.py "$@" > /dev/null' _ \
-      "$url" $resto --format both --output "saida/.tmp/$nome" < /dev/null > "$err" 2>&1; then
+      "$url" $resto --format both --output "$TMP/$nome" < /dev/null > "$err" 2>&1; then
     cat "$err"
-    # troca atômica: quem lê saida/ nunca pega arquivo pela metade
-    mv -f "saida/.tmp/$nome.json" "saida/$nome.json"
-    mv -f "saida/.tmp/$nome.txt" "saida/$nome.txt"
-    echo "ok: saida/$nome.json"
+    publicar "$nome"
   else
     rc=$?
     cat "$err"
@@ -44,12 +52,10 @@ while IFS= read -r linha; do
   read -r nome _ <<< "$linha"
   [[ -z "${nome:-}" || "$nome" == \#* ]] && continue
   echo "--- $nome (baixado do Easypanel)"
-  if curl -fsS --max-time 60 -o "saida/.tmp/$nome.json" "$RENNER_URL/$nome.json" \
-      && curl -fsS --max-time 60 -o "saida/.tmp/$nome.txt" "$RENNER_URL/$nome.txt" \
-      && python -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["products"]' "saida/.tmp/$nome.json"; then
-    mv -f "saida/.tmp/$nome.json" "saida/$nome.json"
-    mv -f "saida/.tmp/$nome.txt" "saida/$nome.txt"
-    echo "ok: saida/$nome.json"
+  if curl -fsS --max-time 60 -o "$TMP/$nome.json" "$RENNER_URL/$nome.json" \
+      && curl -fsS --max-time 60 -o "$TMP/$nome.txt" "$RENNER_URL/$nome.txt" \
+      && python -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["products"]' "$TMP/$nome.json"; then
+    publicar "$nome"
   else
     echo "FALHOU: $nome (arquivo anterior mantido) — download de $RENNER_URL"
     falhas=$((falhas + 1))
