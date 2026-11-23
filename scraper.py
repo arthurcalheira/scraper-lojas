@@ -28,6 +28,10 @@ Cada produto extraído tem EXATAMENTE estes campos:
   images          : list   — Lista de TODAS as URLs de imagem do produto (várias fotos/ângulos)
   description     : str?   — Descrição em texto puro (sem HTML). Sempre presente; null quando a loja
                              não forneceu (listagem da Riachuelo e Renner com --fast/--completo vêm null)
+  category        : str?   — Categoria da loja, da mais ampla à mais específica, separada por " > "
+                             (ex: "Feminino > Vestidos > Vestido Midi"). Renner: só com --completo
+                             (senão null). Riachuelo: nomes curtos (ex: "feminino > colecao-feminino
+                             > vestido > vestido-midi")
 
 EXEMPLO DE SAÍDA JSON:
 {
@@ -111,6 +115,8 @@ Exemplos:
 Opções:
   --pages N          Número de páginas a extrair (padrão: 1; Riachuelo 24 produtos/página, Renner 48)
   --completo         Catálogo inteiro da listagem (ignora --pages). Falha se vier menos de 90% do total
+  --excluir LISTA    Categorias a deixar de fora, separadas por vírgula (Renner: nome da loja;
+                     Riachuelo: nome curto, ex. moda-intima)
   --format FORMAT    json | whatsapp | both (padrão: both)
   --output NOME      Nome base dos arquivos de saída
   --sort OPCAO       Ordenação: relevance, release-date, best-sellers, discount, price-asc, price-desc
@@ -166,6 +172,7 @@ import random
 import re
 import sys
 import time
+import unicodedata
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from html import unescape
@@ -195,6 +202,11 @@ DELAY_RANGE = (1.0, 3.0)
 
 RIACHUELO_BASE = "https://www.riachuelo.com.br"
 RENNER_BASE = "https://www.lojasrenner.com.br"
+
+# O Cloudflare da Riachuelo barra a sessão do navegador depois de ~186 páginas; no catálogo
+# completo a sessão é renovada antes disso, com uma pausa entre uma e outra.
+RIACHUELO_PAGINAS_POR_SESSAO = 150
+RIACHUELO_PAUSA_ENTRE_SESSOES = 30
 
 RIACHUELO_SORTS = {
     "relevance": "asc:relevance",
@@ -245,6 +257,7 @@ class Product:
     available: bool = True
     images: list[str] = field(default_factory=list)
     description: str | None = None
+    category: str | None = None
 
     def set_prices(self, final, regular) -> None:
         final, regular = to_float(final), to_float(regular)
@@ -255,6 +268,12 @@ class Product:
             self.on_sale = True
         else:
             self.original_price, self.discount_pct, self.on_sale = None, 0, False
+
+
+def normalizar(texto: str) -> str:
+    """'Pijama e Moda Íntima' -> 'pijama-e-moda-intima': compara nomes de categoria e slugs."""
+    sem_acento = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "-", sem_acento.casefold()).strip("-")
 
 
 def log(msg: str) -> None:
@@ -373,6 +392,13 @@ class PlaywrightFetcher:
                 "--no-default-browser-check",
             ],
         )
+        self._context = None
+        self.nova_sessao()
+
+    def nova_sessao(self) -> None:
+        """Fecha a sessão atual (cookies inclusos) e abre outra no mesmo navegador."""
+        if self._context:
+            self._context.close()
         self._context = self._browser.new_context(
             user_agent=HEADERS["User-Agent"],
             locale="pt-BR",
@@ -546,6 +572,8 @@ def riachuelo_from_listing(item: dict) -> Product:
         brand=item.get("brand") or None,
         sku=str(item["sku"]) if item.get("sku") else None,
         available=not variations or any(not v.get("soldOut") for v in variations.values() if isinstance(v, dict)),
+        # categoryTree vem com repetições ("feminino > ... > short-e-bermuda > jeans > short-e-bermuda")
+        category=" > ".join(dict.fromkeys(item.get("categoryTree") or [])) or None,
     )
     product.set_prices(price.get("final"), price.get("regular"))
     return product
@@ -569,8 +597,17 @@ def riachuelo_from_product(data: dict, url: str) -> Product:
     return product
 
 
-def scrape_riachuelo(fetcher: Fetcher, url: str, pages: int | None, sort: str | None) -> tuple[list[Product], str]:
-    """pages=None percorre todas as páginas; aí qualquer falha aborta, para não publicar catálogo pela metade."""
+def scrape_riachuelo(
+    fetcher: PlaywrightFetcher,
+    url: str,
+    pages: int | None,
+    sort: str | None,
+    excluir: frozenset[str] = frozenset(),
+) -> tuple[list[Product], str]:
+    """pages=None percorre todas as páginas; aí qualquer falha aborta, para não publicar catálogo pela metade.
+
+    Peças cuja categoria (categoryTree) tenha algum nome de `excluir` saem do resultado.
+    """
     slug = "-".join(p for p in urlparse(url).path.split("/") if p) or "home"
     sort_value = RIACHUELO_SORTS.get(sort) if sort else None
     products: list[Product] = []
@@ -579,6 +616,10 @@ def scrape_riachuelo(fetcher: Fetcher, url: str, pages: int | None, sort: str | 
     last = pages
     site_total = 0
     while last is None or page <= last:
+        if pages is None and page > 1 and (page - 1) % RIACHUELO_PAGINAS_POR_SESSAO == 0:
+            log(f"[riachuelo] renovando a sessão do navegador (pausa de {RIACHUELO_PAUSA_ENTRE_SESSOES}s)")
+            time.sleep(RIACHUELO_PAUSA_ENTRE_SESSOES)
+            fetcher.nova_sessao()
         page_url = with_query(url, page=page if page > 1 else None, sort=sort_value)
         log(f"[riachuelo] página {page}/{last or '?'}: {page_url}")
         try:
@@ -617,6 +658,14 @@ def scrape_riachuelo(fetcher: Fetcher, url: str, pages: int | None, sort: str | 
         page += 1
     if pages is None and len(products) < site_total * 0.9:
         raise ScraperError(f"catálogo da Riachuelo incompleto: {len(products)} de {site_total}")
+    fora = {normalizar(e) for e in excluir if normalizar(e)}
+    if fora:
+        antes = len(products)
+        products = [
+            p for p in products
+            if not any(normalizar(parte) in fora for parte in (p.category or "").split(" > "))
+        ]
+        log(f"[riachuelo] {antes - len(products)} peças fora por categoria excluída; ficam {len(products)}")
     return products, slug
 
 
@@ -789,13 +838,20 @@ def renner_listing_page(fetcher: Fetcher, url: str, nrpp: int, sort_value: str |
     return list(stubs.values()), item_list.get("numberOfItems")
 
 
-def renner_catalogo_completo(fetcher: Fetcher, url: str, sort_value: str | None) -> list[Product]:
-    """Todos os produtos da listagem: divide pelos filtros da loja até cada parte caber numa consulta."""
+def renner_catalogo_completo(
+    fetcher: Fetcher, url: str, sort_value: str | None, excluir: frozenset[str] = frozenset()
+) -> list[Product]:
+    """Todos os produtos da listagem: divide pelos filtros da loja até cada parte caber numa consulta.
+
+    Peças que aparecem em qualquer categoria de `excluir` (nome da loja, em qualquer nível) saem.
+    """
     produtos: dict[str, Product] = {}
+    categorias: dict[str, set[tuple[str, ...]]] = {}
     estado = {"consultas": 0, "esperado": None}
     visitados: set[str] = set()
+    rotulos_vistos: set[str] = set()
 
-    def visitar(path: str, nivel: int, rotulo: str) -> None:
+    def visitar(path: str, nivel: int, rotulo: str, categoria: tuple[str, ...]) -> None:
         visitados.add(path)
         estado["consultas"] += 1
         if estado["consultas"] > 500:
@@ -808,6 +864,7 @@ def renner_catalogo_completo(fetcher: Fetcher, url: str, sort_value: str | None)
         antes = len(produtos)
         for product in filter(None, map(renner_from_record, results.get("records") or [])):
             produtos.setdefault(product.url, product)
+            categorias.setdefault(product.url, set()).add(categoria)
         log(f"[renner] {rotulo}: {total} no site, +{len(produtos) - antes} novos (acumulado {len(produtos)})")
         if total <= RENNER_MAX_POR_CONSULTA:
             return
@@ -822,25 +879,49 @@ def renner_catalogo_completo(fetcher: Fetcher, url: str, sort_value: str | None)
                 # categoria com o mesmo total ainda abre subcategorias; nos outros filtros o total
                 # tem que encolher. "visitados" impede laço infinito.
                 if caminho and count > 0 and (count < total or hierarquico) and caminho not in visitados:
-                    filtros.append((caminho, r.get("label")))
+                    filtros.append((caminho, (r.get("label") or "").strip()))
             if filtros:
                 proximo = i if hierarquico else i + 1
                 for caminho, label in filtros:
                     if caminho not in visitados:
-                        visitar(caminho, proximo, f"{rotulo} > {label}")
+                        if hierarquico:
+                            rotulos_vistos.add(normalizar(label))
+                        # categorias excluídas também são visitadas: é assim que se descobre quais
+                        # peças, já vistas nas consultas mais amplas, pertencem a elas
+                        sub = categoria + (label,) if hierarquico else categoria
+                        visitar(caminho, proximo, f"{rotulo} > {label}", sub)
                 return
         log(f"  ! {rotulo}: sem filtro para dividir; ficam só {RENNER_MAX_POR_CONSULTA} de {total}")
 
-    visitar(urlunparse(urlparse(url)._replace(scheme="", netloc="")), 0, "catálogo")
+    visitar(urlunparse(urlparse(url)._replace(scheme="", netloc="")), 0, "catálogo", ())
     esperado = estado["esperado"] or 0
     log(f"[renner] catálogo: {len(produtos)} produtos de {esperado} no site, em {estado['consultas']} consultas")
     if len(produtos) < esperado * 0.9:
         raise ScraperError(f"catálogo da Renner incompleto: {len(produtos)} de {esperado}")
-    return list(produtos.values())
+
+    fora = {normalizar(e) for e in excluir if normalizar(e)}
+    for nome in sorted(fora - rotulos_vistos):
+        log(f"  ! categoria para excluir não encontrada na Renner: '{nome}'")
+    resultado: list[Product] = []
+    for link, product in produtos.items():
+        caminhos = categorias[link]
+        if any(normalizar(parte) in fora for caminho in caminhos for parte in caminho):
+            continue
+        product.category = " > ".join(max(caminhos, key=len)) or None
+        resultado.append(product)
+    if fora:
+        log(f"[renner] {len(produtos) - len(resultado)} peças fora por categoria excluída; ficam {len(resultado)}")
+    return resultado
 
 
 def scrape_renner(
-    fetcher: Fetcher, url: str, pages: int, sort: str | None, fast: bool, completo: bool = False
+    fetcher: Fetcher,
+    url: str,
+    pages: int,
+    sort: str | None,
+    fast: bool,
+    completo: bool = False,
+    excluir: frozenset[str] = frozenset(),
 ) -> tuple[list[Product], str]:
     parts = urlparse(url)
     match = RENNER_PRODUCT_RE.search(parts.path)
@@ -858,7 +939,7 @@ def scrape_renner(
 
     if completo:
         # catálogo inteiro fica só com os dados da listagem: abrir cada produto levaria horas
-        return renner_catalogo_completo(fetcher, url, sort_value), slug
+        return renner_catalogo_completo(fetcher, url, sort_value, excluir), slug
 
     nrpp = min(pages * RENNER_PAGE_SIZE, RENNER_MAX_POR_CONSULTA)
     log(f"[renner] listagem: primeiros {nrpp} produtos")
@@ -946,6 +1027,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="catálogo inteiro da listagem (ignora --pages). Renner: só dados da listagem. "
         "Se não vier pelo menos 90%% do total do site, falha em vez de gravar catálogo pela metade",
     )
+    parser.add_argument(
+        "--excluir",
+        default="",
+        metavar="CATEGORIAS",
+        help="categorias a deixar de fora, separadas por vírgula; acentos e maiúsculas não importam. "
+        "Renner (com --completo): nome da loja, ex. \"Acessórios,Esportivo\". Riachuelo: nome curto "
+        "da categoria, ex. \"moda-intima,esporte-fitness\". A peça sai se estiver em qualquer uma delas",
+    )
     args = parser.parse_args(argv)
     if args.pages < 1:
         parser.error("--pages deve ser >= 1")
@@ -959,6 +1048,7 @@ def main(argv: list[str] | None = None) -> int:
             stream.reconfigure(encoding="utf-8")  # emojis quebram no console cp1252 do Windows
 
     url = args.url if "://" in args.url else "https://" + args.url
+    excluir = frozenset(c for c in args.excluir.split(",") if c.strip())
     fetcher = None
     pw_fetcher = None
     try:
@@ -966,10 +1056,11 @@ def main(argv: list[str] | None = None) -> int:
         if store == "riachuelo":
             pw_fetcher = PlaywrightFetcher(headless=args.headless)
             log("[riachuelo] abrindo navegador" + (" (headless)" if args.headless else " (visível — aguarde)") + "...")
-            products, slug = scrape_riachuelo(pw_fetcher, url, None if args.completo else args.pages, args.sort)
+            pages = None if args.completo else args.pages
+            products, slug = scrape_riachuelo(pw_fetcher, url, pages, args.sort, excluir)
         else:
             fetcher = Fetcher(browser_fallback=lambda: PlaywrightFetcher(headless=args.headless))
-            products, slug = scrape_renner(fetcher, url, args.pages, args.sort, args.fast, args.completo)
+            products, slug = scrape_renner(fetcher, url, args.pages, args.sort, args.fast, args.completo, excluir)
     except ScraperError as exc:
         log(f"ERRO: {exc}")
         return 1

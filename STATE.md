@@ -19,6 +19,13 @@ O agente dela (OpenBot) precisa achar no VPS o **catálogo completo** de **Renne
 - Renner: o JSON traz `RefinementMenu` com contagens (categoria, marca, cor, tamanho, gênero) e `navigationState` → catálogo completo = dividir recursivamente até cada parte ter ≤ 1000 e juntar por URL. Feminino tem 18.803.
 - Riachuelo feminino ~9.500 itens, 24/página, paginação `?page=N` funciona.
 
+## Catálogo completo (2026-11-23)
+- Usuária quer catálogo completo **de hora em hora**, sem C&A, e excluir: Pijama e Moda Íntima, Esportivo, Curve & Plus Size, Calçados, Acessórios.
+- Renner `--completo` + `--excluir` implementado (campo `category` por peça). Sem filtro: 18.742/18.803 em 164 consultas, 16 min, ~11 MB. Teste com exclusões rodando localmente.
+- Riachuelo `--completo` no VPS: **Cloudflare bloqueia a sessão do navegador após ~186 páginas** (~15 min); navegador novo passa na hora. Decidido NÃO contornar trocando de sessão (seria driblar proteção). Opções levadas à usuária: atualização em rodízio (parte do catálogo por hora), ritmo mais lento numa sessão só, ou completo a cada poucas horas.
+- Categorias Riachuelo (filtro "Categoria"): FEMININO 5751, PRAIA 707, INTIMA 612, BODY WORK 333, Calçados/Bolsas/Acessórios 187, FANLAB 30, CASA 3. Não há categoria plus size.
+- Código do --completo commitado localmente (cb0e58b) mas ainda não enviado ao GitHub nem aos servidores.
+
 ## Próximo passo
 1. Catálogo completo Renner (subdivisão por refinamentos, `Nrpp=1000`, `--fast` sem abrir cada produto) no serviço do Easypanel, 1x/dia; corrigir `--pages` da Renner para usar `Nrpp`.
 2. Catálogo completo Riachuelo (1x/dia, madrugada; ~400 páginas).

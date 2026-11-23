@@ -1,4 +1,5 @@
 # Coletas da Renner rodadas no Easypanel: <nome_do_arquivo> <url> [opções do scraper.py]
 # Ficam fora do urls.txt porque a Renner bloqueia a listagem para o IP do VPS principal.
+# --excluir: nomes exatos das categorias da Renner; a peça sai se aparecer em qualquer uma.
 
-renner-feminino https://www.lojasrenner.com.br/lista/-/N-1cedzlv --completo
+renner-feminino https://www.lojasrenner.com.br/lista/-/N-1cedzlv --completo --excluir "Pijama e Moda Íntima,Esportivo,Curve & Plus Size,Calçados,Bolsas e Calçados,Acessórios"
