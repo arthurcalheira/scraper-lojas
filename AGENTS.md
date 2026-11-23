@@ -6,7 +6,8 @@ Extrai produtos (foto, preço final, preço original, desconto, nome, URL, marca
 - `scraper.py` — scraper único. A docstring do topo é a documentação lida pelo OpenBot (schema, exemplos, uso): manter atualizada ao mudar campos ou CLI.
 - `urls.txt` — coletas agendadas: `<nome> <url> [opções]`, uma por linha.
 - `deploy/instalar.sh` — instala no VPS (Ubuntu/Debian) e agenda o cron de hora em hora.
-- `deploy/rodar.sh` — roda as coletas; grava `saida/<nome>.json|.txt` com troca atômica e mantém o arquivo anterior se falhar.
+- `deploy/rodar.sh` — roda as coletas; grava `/srv/catalogo/<nome>.json|.txt` (variável `SAIDA`) com troca atômica e mantém o arquivo anterior se falhar. Baixa a Renner do serviço no Easypanel.
+- `servico_renner.py` + `Dockerfile` + `urls_renner.txt` — serviço `scraper-renner` no Easypanel (a Renner bloqueia o IP do VPS principal).
 - `INSTRUCOES_PARA_O_AGENTE.md` — contrato dos dados para o agente que gera o app. Manter em sincronia ao mudar campos, nomes de arquivo ou a forma de acesso (`BASE_URL`).
 
 ## Particularidades dos sites

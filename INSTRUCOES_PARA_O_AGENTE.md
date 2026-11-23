@@ -1,27 +1,29 @@
-# Dados de produtos Riachuelo e Renner — instruções para o agente do app
+# Dados de produtos Riachuelo, Renner e C&A — instruções para o agente
 
-Você vai construir um app que exibe produtos de moda das lojas Riachuelo e Renner. Os dados já vêm prontos de um scraper que roda num servidor de hora em hora e grava arquivos JSON. **O app só lê esses arquivos.** Ele nunca acessa os sites das lojas.
+Você vai usar produtos de moda das lojas Riachuelo e Renner (C&A em breve). Os dados já vêm prontos de um scraper que roda de hora em hora e grava arquivos JSON numa pasta deste mesmo servidor. **Você só lê esses arquivos.** Nunca acesse os sites das lojas nem rode o scraper.
 
 ## 1. Onde estão os dados
 
 ```
-BASE_URL = <A DEFINIR — endereço HTTP do servidor de dados>
+PASTA = /srv/catalogo
 ```
 
-> Ainda não existe endereço público. Hoje os arquivos estão só dentro do servidor e o servidor vai mudar. Quando a dona do projeto informar o `BASE_URL`, troque apenas esta linha. Até lá, use os exemplos da seção 3 como dados de teste.
+É uma pasta local deste servidor (o mesmo onde você roda), com leitura liberada para qualquer usuário. Não precisa de rede, senha nem token: leia os arquivos direto do disco.
 
 Cada coleta vira dois arquivos, `<nome>.json` (dados) e `<nome>.txt` (texto pronto para WhatsApp):
 
-| Arquivo | Conteúdo | Situação |
-|---|---|---|
-| `{BASE_URL}/riachuelo-feminino.json` | Riachuelo, feminino, 2 páginas (~48 produtos) | funcionando |
-| `{BASE_URL}/renner-feminino.json` | Renner, feminino, 2 páginas (~96 produtos) | indisponível até o servidor novo; o arquivo pode não existir (HTTP 404) |
+| Arquivo | Conteúdo hoje |
+|---|---|
+| `/srv/catalogo/riachuelo-feminino.json` | Riachuelo, feminino, ~48 produtos mais relevantes |
+| `/srv/catalogo/renner-feminino.json` | Renner, feminino, ~48 produtos mais relevantes |
 
-Novas categorias podem aparecer com outros nomes, sempre no padrão `<loja>-<categoria>.json`. Não fixe a lista no código: deixe os arquivos numa configuração fácil de editar.
+- **Descubra os arquivos listando a pasta** (`/srv/catalogo/*.json`), em vez de fixar nomes no código. Vão entrar novos arquivos no padrão `<loja>-<categoria>.json` (C&A e o catálogo completo de cada loja).
+- **Ignore a subpasta `.tmp`**: é área de trabalho do scraper.
+- Não grave nada em `/srv/catalogo`: o scraper sobrescreve os arquivos a cada hora.
 
 ## 2. Atualização
 
-- A coleta roda a cada hora cheia (minuto 0, horário de Brasília) e leva alguns minutos.
+- A coleta roda a cada hora cheia (minuto 0, horário de Brasília) e leva poucos minutos. Os dados da Renner chegam com até ~20 minutos de defasagem (são coletados em outro servidor e copiados para cá).
 - O arquivo é trocado de uma vez, já completo. Você nunca lê um arquivo pela metade.
 - Se uma coleta falha, o arquivo da hora anterior continua lá. Para saber se os dados estão frescos, use `scraped_at`, e não a data do arquivo.
 - Regra recomendada: com `scraped_at` mais antigo que 3 horas, ainda exiba os produtos, mas trate preço e estoque como possivelmente desatualizados (e registre um aviso no log).
@@ -117,7 +119,7 @@ Nos dados reais de hoje: a maioria dos produtos está sem promoção (80–95%, 
 5. **Esgotado:** com `available: false`, oculte o produto das vitrines ou mostre com selo "Esgotado" e sem botão de compra.
 6. **Link de compra:** `url` é o link normal da loja, **não é link de afiliado**. A dona do projeto é afiliada; o app precisa transformar `url` no link de afiliado dela antes de exibir o botão. Peça a ela a regra/ferramenta de geração do link. Não invente parâmetros de afiliado.
 7. **Imagens:** as URLs apontam para os servidores das lojas (`static.riachuelo.com.br`, `img.lojasrenner.com.br`) e podem ser usadas direto em `<img>`. Use `loading="lazy"` e trate erro de imagem com um placeholder (a loja pode trocar a foto entre uma coleta e outra).
-8. **Tolerância a falhas:** se um arquivo der 404 ou erro de rede, mostre os outros e siga. Faça cache do último JSON válido de cada arquivo.
+8. **Tolerância a falhas:** se um arquivo não existir ou não abrir como JSON, use os outros e siga. Guarde o último JSON válido de cada arquivo.
 9. **Frequência de leitura:** não há ganho em ler mais de uma vez a cada ~15 minutos; os dados só mudam de hora em hora.
 10. **Nunca** acesse os sites da Riachuelo/Renner a partir do app (bloqueio anti-bot e lentidão). Tudo que existe sobre um produto está no JSON.
 
@@ -134,10 +136,35 @@ Mesmo conteúdo do JSON, já formatado. Um bloco por produto, separados por linh
 
 Sem promoção, a linha de preço é só `💰 R$ 169,99`. Os links aqui também **não** são de afiliado. Se o app gera mensagens, prefira montar a partir do JSON (já com o link de afiliado) a usar o `.txt`.
 
-## 6. Tipos e leitura (TypeScript)
+## 6. Leitura
+
+Python (o jeito mais simples de ler a pasta):
+
+```python
+import glob, json
+from datetime import datetime, timezone
+
+produtos = {}
+for caminho in sorted(glob.glob("/srv/catalogo/*.json")):
+    try:
+        feed = json.load(open(caminho, encoding="utf-8"))
+    except (OSError, ValueError):
+        continue  # arquivo ausente ou inválido: segue com os outros
+    idade_h = (datetime.now(timezone.utc) - datetime.fromisoformat(feed["scraped_at"])).total_seconds() / 3600
+    if idade_h > 3:
+        print(f"aviso: {caminho} tem dados de {idade_h:.1f}h atrás")
+    for p in feed["products"]:
+        produtos[p["url"]] = p  # url é a chave única
+
+print(len(produtos), "produtos")
+```
+
+Tipos e leitura em TypeScript (Node):
 
 ```ts
-export type Store = "riachuelo" | "renner";
+import { readdir, readFile } from "node:fs/promises";
+
+export type Store = "riachuelo" | "renner" | "cea";
 
 export interface Product {
   store: Store;
@@ -163,15 +190,13 @@ export interface Feed {
   products: Product[];
 }
 
-const BASE_URL = process.env.PRODUCTS_BASE_URL!; // seção 1
-const FEEDS = ["riachuelo-feminino", "renner-feminino"];
+const PASTA = "/srv/catalogo"; // seção 1
 
 export async function loadProducts(): Promise<Product[]> {
+  const files = (await readdir(PASTA)).filter((f) => f.endsWith(".json"));
   const results = await Promise.allSettled(
-    FEEDS.map(async (name) => {
-      const res = await fetch(`${BASE_URL}/${name}.json`);
-      if (!res.ok) throw new Error(`${name}: HTTP ${res.status}`);
-      const feed = (await res.json()) as Feed;
+    files.map(async (name) => {
+      const feed = JSON.parse(await readFile(`${PASTA}/${name}`, "utf8")) as Feed;
       const ageH = (Date.now() - Date.parse(feed.scraped_at)) / 3.6e6;
       if (ageH > 3) console.warn(`${name}: dados de ${ageH.toFixed(1)}h atrás`);
       return feed.products;
@@ -191,5 +216,5 @@ export const brl = (v: number) =>
 
 ## 7. O que não é responsabilidade do app
 
-- Coletar dados, escolher categorias ou mudar a frequência: isso é configurado no servidor do scraper (arquivo `urls.txt`). Se o app precisar de uma categoria nova, peça à dona do projeto.
+- Coletar dados, escolher categorias ou mudar a frequência: isso é configurado no scraper (`/root/scraper/urls.txt` e o serviço da Renner no Easypanel). Se precisar de uma categoria nova, peça à dona do projeto.
 - Corrigir dados errados da loja (nome, foto): o app exibe o que veio.
