@@ -60,7 +60,14 @@ Ficam **de fora** das duas lojas: pijamas e moda íntima, esportivo/fitness, plu
       ],
       "description": null,
       "category": "feminino > colecao-feminino > calca > calca-jeans > jeans"
-    },
+    }
+  ]
+}
+```
+
+Cada arquivo tem uma loja só. Uma peça do `renner-feminino.json`:
+
+```json
     {
       "store": "renner",
       "name": "Jaqueta Parka em Jeans com Cinto Ajustável",
@@ -79,8 +86,6 @@ Ficam **de fora** das duas lojas: pijamas e moda íntima, esportivo/fitness, plu
       "description": null,
       "category": "Feminino > Casacos e Jaquetas"
     }
-  ]
-}
 ```
 
 ### Envelope (raiz do arquivo)
