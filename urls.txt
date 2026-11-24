@@ -6,4 +6,5 @@
 # --excluir: nomes curtos da Riachuelo (aparecem no campo category), sem espaços.
 # --manter-horas 3: a Riachuelo reembaralha a listagem durante a coleta e ~15% das peças escapam
 # numa rodada; elas são completadas com as vistas nas últimas 3 h (ela ignora --sort na URL).
-riachuelo-feminino https://www.riachuelo.com.br/feminino --completo --excluir moda-intima,pijamas,lingerieprimavera,esporte-fitness,acessorios,calcados,plus-size --anterior /srv/catalogo/riachuelo-feminino.json --manter-horas 3
+# PAUSADA em 2026-11-24: a coleta com navegador renderizando ~380 páginas/hora levou a Hostinger a limitar a CPU do VPS.
+# riachuelo-feminino https://www.riachuelo.com.br/feminino --completo --excluir moda-intima,pijamas,lingerieprimavera,esporte-fitness,acessorios,calcados,plus-size --anterior /srv/catalogo/riachuelo-feminino.json --manter-horas 3

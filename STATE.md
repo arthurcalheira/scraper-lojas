@@ -23,7 +23,11 @@ O agente dela (OpenBot) acha no VPS o **catálogo completo** de **Renner e Riach
 
 - **Rodada das 23:00 passou** (23:42): 5.629 coletadas + só **35** mantidas das 22:00 = 5.664. Logo as peças que escapam são **quase sempre as mesmas** (não é embaralhamento aleatório): o `--manter-horas` não vai completar o catálogo. Faltam ~1.900 em relação às 7.544 das 14:31.
 
+- **2026-11-24 00:00–10:00: toda rodada da Riachuelo estoura 50 min** (código 124). Causa: a Hostinger passou a limitar a CPU do VPS (`sar`: steal ~68% contínuo desde 01:30; antes ~3%). Desde 12:00 do dia 23 a coleta da Riachuelo (Chromium renderizando ~380 páginas/hora) ocupava ~60% da CPU, e de 20:40 a 01:10 o VPS ficou quase sem CPU livre. Atinge também o OpenBot e a ferramenta de WhatsApp. Arquivo da Riachuelo parado em 23:42 (5.664 peças).
+- Teste (local, residencial): listagem por cor `?filter_color=<Cor>` — Amarelo 272/272 distintas. Facetas: Cor soma 8.605 de 8.810; Categoria/Sub Categoria/Marca/Gênero só ~7.200.
+
 ## Próximo passo
-1. Coleta por subcategoria (listas menores) — aguardando OK da usuária.
+1. Riachuelo PAUSADA no VPS desde 10:20 de 24/11 (linha comentada em `urls.txt`). Reativar só com a coleta leve.
+2. Coleta leve: depois de passar pelo Cloudflare, buscar as páginas por `fetch()` dentro do navegador (sem renderizar) e dividir por cor.
 2. Se a cobertura acumulada não chegar perto do total (~7,5 mil após exclusões) em 2–3 rodadas: coletar por subcategoria (`/feminino/colecao-feminino/<sub>`, `/feminino/praia`), menos páginas por listagem = menos embaralhamento.
 3. Acompanhar bloqueio de IP pela Riachuelo (~370 páginas/hora).
