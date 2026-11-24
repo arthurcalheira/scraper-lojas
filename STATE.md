@@ -21,7 +21,9 @@ O agente dela (OpenBot) acha no VPS o **catálogo completo** de **Renner e Riach
 - Em produção: `--manter-horas 3` (peças vistas nas últimas 3 h completam a rodada; campo `seen_at`) e, desde 21:48, **trava de cobertura 0,7** (commit 883b9f9, no GitHub).
 - **Rodada das 22:00 passou** (0 falhas, 22:41): Riachuelo 5.526 peças após exclusões (vs 7.544 às 14:31), 100% com categoria/preço/foto, lida pelo usuário `openbot`. 0 mantidas do arquivo anterior (velho demais), como esperado.
 
+- **Rodada das 23:00 passou** (23:42): 5.629 coletadas + só **35** mantidas das 22:00 = 5.664. Logo as peças que escapam são **quase sempre as mesmas** (não é embaralhamento aleatório): o `--manter-horas` não vai completar o catálogo. Faltam ~1.900 em relação às 7.544 das 14:31.
+
 ## Próximo passo
-1. Conferir a rodada das 23:00: contagem deve subir com "N peças mantidas do arquivo anterior".
+1. Coleta por subcategoria (listas menores) — aguardando OK da usuária.
 2. Se a cobertura acumulada não chegar perto do total (~7,5 mil após exclusões) em 2–3 rodadas: coletar por subcategoria (`/feminino/colecao-feminino/<sub>`, `/feminino/praia`), menos páginas por listagem = menos embaralhamento.
 3. Acompanhar bloqueio de IP pela Riachuelo (~370 páginas/hora).
