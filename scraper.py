@@ -150,7 +150,10 @@ RIACHUELO:
   - Listagem: __NEXT_DATA__.props.pageProps.plpShowcase.products (array)
   - Produto: __NEXT_DATA__.props.pageProps.data (objeto)
   - Imagens: URLs absolutas em static.riachuelo.com.br
-  - Paginação: query param ?page=N
+  - Paginação: query param ?page=N; ordenação: ?order=asc&sort=price (sem ela a ordem muda entre
+    requisições e peças repetem/somem; o --completo usa preço crescente)
+  - Cloudflare: só a 1ª página de cada sessão é aberta no navegador; as outras vêm por fetch()
+    de dentro dele, sem desenhar a página. A sessão é renovada a cada 100 páginas.
 
 RENNER:
   - Listagem via API Endeca: /react/lista/-/N-{id}?Nrpp={qtd} (JSON). A API ignora o deslocamento
@@ -212,19 +215,18 @@ RENNER_BASE = "https://www.lojasrenner.com.br"
 # horário); no catálogo completo a sessão é renovada antes disso, com uma pausa entre uma e outra.
 RIACHUELO_PAGINAS_POR_SESSAO = 100
 RIACHUELO_PAUSA_ENTRE_SESSOES = 30
-# A Riachuelo reembaralha a ordem da listagem durante os ~30 min de coleta (e ignora o
-# parâmetro de ordenação na URL), pior a cada sessão renovada: 15-25% das peças repetem e
-# outras tantas escapam numa rodada. O que escapa é completado com --manter-horas; abaixo
-# disto, algo quebrou de fato.
-RIACHUELO_COBERTURA_MINIMA = 0.7
+RIACHUELO_COBERTURA_MINIMA = 0.9
 
+# (order, sort) da URL: ?order=asc&sort=price. Sem ordenação explícita a ordem muda entre uma
+# requisição e outra: a mesma peça aparece em duas páginas e ~20% somem. O catálogo completo
+# usa preço crescente, que é estável.
 RIACHUELO_SORTS = {
-    "relevance": "asc:relevance",
-    "release-date": "desc:release-date",
-    "best-sellers": "desc:best-sellers",
-    "discount": "desc:discount",
-    "price-asc": "asc:price",
-    "price-desc": "desc:price",
+    "relevance": ("asc", "relevance"),
+    "release-date": ("desc", "release-date"),
+    "best-sellers": ("desc", "best-sellers"),
+    "discount": ("desc", "discount"),
+    "price-asc": ("asc", "price"),
+    "price-desc": ("desc", "price"),
 }
 # Valores do parâmetro Endeca "Ns", extraídos do bundle JS da Renner.
 RENNER_SORTS = {
@@ -504,7 +506,7 @@ class PlaywrightFetcher:
                 )
             except Exception as exc:
                 last_error = exc
-                log(f"  ! erro no navegador ({attempt}/{MAX_ATTEMPTS}): {exc}")
+                log(f"  ! erro no navegador ({attempt}/{MAX_ATTEMPTS}): {str(exc).splitlines()[0]}")
                 continue
             status = result["status"]
             if status == 403:
@@ -618,23 +620,37 @@ def scrape_riachuelo(
     """pages=None percorre todas as páginas; aí qualquer falha aborta, para não publicar catálogo pela metade.
 
     Peças cuja categoria (categoryTree) tenha algum nome de `excluir` saem do resultado.
+    Só a primeira página de cada sessão é aberta no navegador (passa pelo Cloudflare); as demais
+    são baixadas com fetch() de dentro dela, sem desenhar a página, o que poupa CPU.
     """
     slug = "-".join(p for p in urlparse(url).path.split("/") if p) or "home"
-    sort_value = RIACHUELO_SORTS.get(sort) if sort else None
+    if pages is None and not sort:
+        sort = "price-asc"
+    order, sort_value = RIACHUELO_SORTS.get(sort, (None, None)) if sort else (None, None)
     products: list[Product] = []
     seen: set[str] = set()
     page = 1
     last = pages
     site_total = 0
+    sessao_nova = True
     while last is None or page <= last:
         if pages is None and page > 1 and (page - 1) % RIACHUELO_PAGINAS_POR_SESSAO == 0:
             log(f"[riachuelo] renovando a sessão do navegador (pausa de {RIACHUELO_PAUSA_ENTRE_SESSOES}s)")
             time.sleep(RIACHUELO_PAUSA_ENTRE_SESSOES)
             fetcher.nova_sessao()
-        page_url = with_query(url, page=page if page > 1 else None, sort=sort_value)
+            sessao_nova = True
+        page_url = with_query(url, page=page if page > 1 else None, order=order, sort=sort_value)
         log(f"[riachuelo] página {page}/{last or '?'}: {page_url}")
         try:
-            props = page_props(fetcher.soup(page_url))
+            props = None
+            if not sessao_nova:
+                try:
+                    props = page_props(BeautifulSoup(fetcher.get(page_url).text, "html.parser"))
+                except ScraperError as exc:
+                    log(f"  ! fetch falhou ({str(exc).splitlines()[0][:120]}); abrindo a página no navegador")
+            if props is None:
+                props = page_props(fetcher.soup(page_url))
+                sessao_nova = False
         except ScraperError as exc:
             if page == 1 or pages is None:
                 raise
@@ -655,7 +671,7 @@ def scrape_riachuelo(
             except Exception as exc:  # um item quebrado não derruba a página
                 log(f"  ! produto ignorado ({exc})")
                 continue
-            # a listagem repete itens entre páginas quando a ordenação muda no meio da coleta
+            # peças que mudam de posição durante a coleta (preço alterado) podem vir duas vezes
             if product.url not in seen:
                 seen.add(product.url)
                 products.append(product)

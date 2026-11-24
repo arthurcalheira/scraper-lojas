@@ -14,20 +14,18 @@ O agente dela (OpenBot) acha no VPS o **catálogo completo** de **Renner e Riach
 
 ## Achados
 - Renner: listagem 403 para o IP da Hostinger; do Easypanel funciona. `No`/`Nao` ignorados; `Nrpp` até 1000; catálogo completo = partir por `RefinementMenu`. Funciona: ~12,4 mil peças/hora.
-- Riachuelo: Cloudflare barra a sessão após ~150–186 páginas (sessão nova passa). **Ignora ordenação na URL** e **reembaralha a ordem durante a coleta** (~30 min): numa rodada só 76–85% das peças vêm distintas, pior quanto mais sessões renovadas.
+- Riachuelo: Cloudflare barra a sessão após ~150–186 páginas (sessão nova passa). A ordenação da URL é `?order=asc&sort=price` (o antigo `sort=asc:price` era ignorado). **Sem ordenação explícita a ordem muda a cada requisição**: 76–85% de peças distintas por rodada, sempre faltando as mesmas. Com preço crescente: 240/240 (Amarelo) e 97,5% no feminino inteiro.
 
-## Situação em 2026-11-23 21:50
-- Riachuelo publicada pela última vez às **14:31** (7.544 peças). Rodadas 15h–21h falharam: 15h/16h bloqueio Cloudflare (sessões de 150 pág.); 17h–21h "incompleto" (85% → 78% → 76%).
-- Em produção: `--manter-horas 3` (peças vistas nas últimas 3 h completam a rodada; campo `seen_at`) e, desde 21:48, **trava de cobertura 0,7** (commit 883b9f9, no GitHub).
-- **Rodada das 22:00 passou** (0 falhas, 22:41): Riachuelo 5.526 peças após exclusões (vs 7.544 às 14:31), 100% com categoria/preço/foto, lida pelo usuário `openbot`. 0 mantidas do arquivo anterior (velho demais), como esperado.
+## Histórico 23–24/11 (resumo)
+- 14:31 de 23/11 última rodada "boa" do jeito antigo (7.544). 15h–21h falhas (bloqueio, depois cobertura < 80%); 22h–23h publicadas com trava 0,7 (~5.600).
+- 00:00–10:00 de 24/11: toda rodada estourou 50 min — a Hostinger limitou a CPU do VPS (`sar`: steal ~68% desde 01:30), porque o Chromium renderizando ~380 páginas/hora ocupava a CPU. Afetou também OpenBot e ferramenta de WhatsApp.
+- 10:20 de 24/11: Riachuelo **pausada** no VPS (linha comentada em `urls.txt`). 11:20: steal voltou a ~3%.
 
-- **Rodada das 23:00 passou** (23:42): 5.629 coletadas + só **35** mantidas das 22:00 = 5.664. Logo as peças que escapam são **quase sempre as mesmas** (não é embaralhamento aleatório): o `--manter-horas` não vai completar o catálogo. Faltam ~1.900 em relação às 7.544 das 14:31.
-
-- **2026-11-24 00:00–10:00: toda rodada da Riachuelo estoura 50 min** (código 124). Causa: a Hostinger passou a limitar a CPU do VPS (`sar`: steal ~68% contínuo desde 01:30; antes ~3%). Desde 12:00 do dia 23 a coleta da Riachuelo (Chromium renderizando ~380 páginas/hora) ocupava ~60% da CPU, e de 20:40 a 01:10 o VPS ficou quase sem CPU livre. Atinge também o OpenBot e a ferramenta de WhatsApp. Arquivo da Riachuelo parado em 23:42 (5.664 peças).
-- Teste (local, residencial): listagem por cor `?filter_color=<Cor>` — Amarelo 272/272 distintas. Facetas: Cor soma 8.605 de 8.810; Categoria/Sub Categoria/Marca/Gênero só ~7.200.
+## Situação em 2026-11-24 11:25
+- Coleta leve implementada (não commitada no VPS): 1ª página de cada sessão aberta no navegador, demais por `fetch()` sem renderizar (se o fetch falhar, abre aquela página no navegador); `--completo` usa preço crescente; trava 0,9.
+- Teste local completo: 349 páginas em 22 min, 8.168 distintas de 8.375 (97,5%), 6.724 após exclusões, 100% com preço/foto.
+- `INSTRUCOES_PARA_O_AGENTE.md` atualizado (~6.700 peças, ~2–3% podem escapar por rodada).
 
 ## Próximo passo
-1. Riachuelo PAUSADA no VPS desde 10:20 de 24/11 (linha comentada em `urls.txt`). Reativar só com a coleta leve.
-2. Coleta leve: depois de passar pelo Cloudflare, buscar as páginas por `fetch()` dentro do navegador (sem renderizar) e dividir por cor.
-2. Se a cobertura acumulada não chegar perto do total (~7,5 mil após exclusões) em 2–3 rodadas: coletar por subcategoria (`/feminino/colecao-feminino/<sub>`, `/feminino/praia`), menos páginas por listagem = menos embaralhamento.
-3. Acompanhar bloqueio de IP pela Riachuelo (~370 páginas/hora).
+1. Com OK da usuária: enviar `scraper.py` ao VPS, descomentar a linha da Riachuelo em `urls.txt`, acompanhar a 1ª rodada (tempo, cobertura, CPU/steal via `sar`).
+2. Se a CPU voltar a pesar: rodar a Riachuelo a cada 2 h.

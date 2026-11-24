@@ -14,7 +14,7 @@ Cada coleta vira dois arquivos, `<nome>.json` (dados) e `<nome>.txt` (texto pron
 
 | Arquivo | Conteúdo | Tamanho |
 |---|---|---|
-| `/srv/catalogo/riachuelo-feminino.json` | Catálogo feminino **completo** da Riachuelo, ~7.500 peças | ~9 MB |
+| `/srv/catalogo/riachuelo-feminino.json` | Catálogo feminino **completo** da Riachuelo, ~6.700 peças | ~8 MB |
 | `/srv/catalogo/renner-feminino.json` | Catálogo feminino **completo** da Renner, ~12.400 peças | ~8 MB |
 
 Ficam **de fora** das duas lojas: pijamas e moda íntima, esportivo/fitness, plus size, calçados e acessórios (bolsas, bijuterias, óculos etc.). Se um produto desses tipos aparecer, é erro de categoria da loja: pode ignorar.
@@ -28,7 +28,7 @@ Ficam **de fora** das duas lojas: pijamas e moda íntima, esportivo/fitness, plu
 
 - Os dois arquivos são atualizados **uma vez por hora**. A Riachuelo começa na hora cheia (minuto 0, horário de Brasília) e o arquivo novo aparece por volta do minuto 30. A Renner é coletada em outro servidor (começa no minuto 45 da hora anterior, leva ~20 min) e é copiada para cá junto, por volta do minuto 30.
 - Por isso o `scraped_at` normal fica entre alguns minutos e ~1h45 atrás.
-- **Riachuelo:** a loja reembaralha a listagem enquanto a coleta anda, e ~15% das peças escapam de cada rodada. Elas continuam no arquivo com os dados da última vez em que foram vistas, por até 3 horas; o campo `seen_at` de cada peça diz quando foi isso. Peça que some da loja de verdade sai do arquivo depois de 3 horas.
+- **Riachuelo:** a coleta leva ~25 min e algumas peças (~2–3%) podem escapar de uma rodada, por exemplo quando mudam de preço no meio dela. Elas continuam no arquivo com os dados da última vez em que foram vistas, por até 3 horas; o campo `seen_at` de cada peça diz quando foi isso. Peça que some da loja de verdade sai do arquivo depois de 3 horas.
 - O arquivo é trocado de uma vez, já completo. Você nunca lê um arquivo pela metade.
 - Se uma coleta falha, o arquivo da hora anterior continua lá. Para saber se os dados estão frescos, use `scraped_at`, e não a data do arquivo.
 - Regra recomendada: com `scraped_at` mais antigo que 3 horas, ainda exiba os produtos, mas trate preço e estoque como possivelmente desatualizados (e registre um aviso no log).
