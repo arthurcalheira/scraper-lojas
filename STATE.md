@@ -21,11 +21,10 @@ O agente dela (OpenBot) acha no VPS o **catálogo completo** de **Renner e Riach
 - 00:00–10:00 de 24/11: toda rodada estourou 50 min — a Hostinger limitou a CPU do VPS (`sar`: steal ~68% desde 01:30), porque o Chromium renderizando ~380 páginas/hora ocupava a CPU. Afetou também OpenBot e ferramenta de WhatsApp.
 - 10:20 de 24/11: Riachuelo **pausada** no VPS (linha comentada em `urls.txt`). 11:20: steal voltou a ~3%.
 
-## Situação em 2026-11-24 11:25
-- Coleta leve implementada (não commitada no VPS): 1ª página de cada sessão aberta no navegador, demais por `fetch()` sem renderizar (se o fetch falhar, abre aquela página no navegador); `--completo` usa preço crescente; trava 0,9.
-- Teste local completo: 349 páginas em 22 min, 8.168 distintas de 8.375 (97,5%), 6.724 após exclusões, 100% com preço/foto.
-- `INSTRUCOES_PARA_O_AGENTE.md` atualizado (~6.700 peças, ~2–3% podem escapar por rodada).
+## Situação em 2026-11-24 12:25
+- Coleta leve **em produção desde 12:04** (commits 3a2f2ac + d4a2ec2): 1ª página de cada sessão aberta no navegador, demais por `fetch()` sem renderizar (se o fetch falhar, abre aquela página no navegador); `--completo` usa `?order=asc&sort=price`; trava 0,9.
+- 1ª rodada no VPS (12:04–12:21, 17,5 min, 0 falhas): 8.234 distintas de 8.358 (98,5%), **6.763 publicadas** após exclusões, 100% com preço, lidas pelo usuário `openbot`.
+- CPU durante a coleta (`sar`): idle 30–47%, steal 4–5% (normal). Antes: idle ~7% com a coleta e steal 68% depois da limitação.
 
 ## Próximo passo
-1. Com OK da usuária: enviar `scraper.py` ao VPS, descomentar a linha da Riachuelo em `urls.txt`, acompanhar a 1ª rodada (tempo, cobertura, CPU/steal via `sar`).
-2. Se a CPU voltar a pesar: rodar a Riachuelo a cada 2 h.
+1. Acompanhar as próximas rodadas e o `sar` (steal) por um dia. Se a CPU voltar a pesar: Riachuelo a cada 2 h.
