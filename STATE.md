@@ -19,9 +19,9 @@ O agente dela (OpenBot) acha no VPS o **catálogo completo** de **Renner e Riach
 ## Situação em 2026-11-23 21:50
 - Riachuelo publicada pela última vez às **14:31** (7.544 peças). Rodadas 15h–21h falharam: 15h/16h bloqueio Cloudflare (sessões de 150 pág.); 17h–21h "incompleto" (85% → 78% → 76%).
 - Em produção: `--manter-horas 3` (peças vistas nas últimas 3 h completam a rodada; campo `seen_at`) e, desde 21:48, **trava de cobertura 0,7** (commit 883b9f9, no GitHub).
-- Esperado: rodada das 22:00 publica ~76–80%; 23:00 e 00:00 completam via `seen_at`.
+- **Rodada das 22:00 passou** (0 falhas, 22:41): Riachuelo 5.526 peças após exclusões (vs 7.544 às 14:31), 100% com categoria/preço/foto, lida pelo usuário `openbot`. 0 mantidas do arquivo anterior (velho demais), como esperado.
 
 ## Próximo passo
-1. Conferir a rodada das 22:00 (cron.log; `riachuelo-feminino.json` com `seen_at`, contagem, `scraped_at`).
+1. Conferir a rodada das 23:00: contagem deve subir com "N peças mantidas do arquivo anterior".
 2. Se a cobertura acumulada não chegar perto do total (~7,5 mil após exclusões) em 2–3 rodadas: coletar por subcategoria (`/feminino/colecao-feminino/<sub>`, `/feminino/praia`), menos páginas por listagem = menos embaralhamento.
 3. Acompanhar bloqueio de IP pela Riachuelo (~370 páginas/hora).
