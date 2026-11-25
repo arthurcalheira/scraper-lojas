@@ -1158,7 +1158,6 @@ def baixar_fotos(
     for key, img_url in chaves_atuais.items():
         if key not in indice or indice[key].get("url") != img_url:
             tarefas.append((key, img_url))
-            indice[key] = {"url": img_url, "last_seen": agora}
 
     # Baixar com time budget, retry e pausa entre downloads
     baixadas = 0
@@ -1192,6 +1191,7 @@ def baixar_fotos(
                     os.chmod(caminho, 0o644)
                 except OSError:
                     pass
+                indice[key] = {"url": img_url, "last_seen": agora}
                 baixadas += 1
                 if pausa and data:
                     time.sleep(pausa)
