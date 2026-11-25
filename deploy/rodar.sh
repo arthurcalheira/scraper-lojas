@@ -55,6 +55,25 @@ while IFS= read -r linha; do
   if curl -fsS --max-time 60 -o "$TMP/$nome.json" "$RENNER_URL/$nome.json" \
       && curl -fsS --max-time 60 -o "$TMP/$nome.txt" "$RENNER_URL/$nome.txt" \
       && python -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["products"]' "$TMP/$nome.json"; then
+    # Baixar fotos via Playwright (os CDNs bloqueiam requests do IP deste VPS)
+    fotos_json="$TMP/$nome.fotos.json"
+    fotos_err="$TMP/$nome.fotos.err"
+    if timeout 15m xvfb-run -a sh -c \
+        'exec python scraper.py --fotos-json "$1" --pasta-fotos "$2" --foto-timeout 600 > "$3"' _ \
+        "$TMP/$nome.json" "/srv/catalogo/fotos" "$fotos_json" \
+        > "$fotos_err" 2>&1 < /dev/null; then
+      cat "$fotos_err"
+      if python -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["products"]' "$fotos_json" 2>/dev/null; then
+        mv -f "$fotos_json" "$TMP/$nome.json"
+        echo "ok: fotos de $nome"
+      else
+        echo "aviso: JSON de fotos invalido; publicando $nome sem image_file"
+      fi
+    else
+      cat "$fotos_err" 2>/dev/null
+      echo "aviso: fotos de $nome falharam; publicando sem image_file"
+    fi
+    rm -f "$fotos_json" "$fotos_err"
     publicar "$nome"
   else
     echo "FALHOU: $nome (arquivo anterior mantido) — download de $RENNER_URL"

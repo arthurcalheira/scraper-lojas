@@ -61,7 +61,8 @@ Ficam **de fora** das duas lojas: pijamas e moda íntima, esportivo/fitness, plu
       ],
       "description": null,
       "category": "feminino > colecao-feminino > calca > calca-jeans > jeans",
-      "seen_at": "2026-11-23T13:05:07-03:00"
+      "seen_at": "2026-11-23T13:05:07-03:00",
+      "image_file": "/srv/catalogo/fotos/riachuelo/16562704-amarelo-claro.jpg"
     }
   ]
 }
@@ -87,7 +88,8 @@ Cada arquivo tem uma loja só. Uma peça do `renner-feminino.json`:
       ],
       "description": null,
       "category": "Feminino > Casacos e Jaquetas",
-      "seen_at": "2026-11-23T14:13:26-03:00"
+      "seen_at": "2026-11-23T14:13:26-03:00",
+      "image_file": "/srv/catalogo/fotos/renner/931168186.jpg"
     }
 ```
 
@@ -122,6 +124,7 @@ Todo produto tem **sempre todos os campos abaixo** (os opcionais vêm como `null
 | `description` | string | sim | No catálogo completo vem sempre `null` nas duas lojas |
 | `category` | string | raramente | Categoria da loja, da mais ampla à mais específica, separada por ` > `. **Renner**: nomes da loja, ex. `Feminino > Vestidos > Vestido Midi`. **Riachuelo**: nomes curtos, ex. `feminino > colecao-feminino > vestido > vestido-midi`. Use para filtros e vitrines por tipo de peça |
 | `seen_at` | string ISO 8601 com fuso | não | Quando a peça foi vista na loja pela última vez. Normalmente igual ao `scraped_at`; na Riachuelo pode ser até 3 h mais antigo (ver seção 2). Para preço e estoque, quanto mais recente, mais confiável |
+| `image_file` | string (caminho) | sim | Caminho absoluto da foto salva em disco (JPEG, lado maior 512 px, qualidade 80). `null` quando a foto não foi baixada. Use de preferência ao campo `image` para exibir no app: o arquivo é local e não depende do CDN da loja |
 
 Categorias principais hoje — Renner (pelo 2º nível): Blusas e Camisetas, Vestidos, Calças, Bermudas e Shorts, Moda Praia, Saias, Casacos e Jaquetas, Camisas, Body, Moletom e Suéter, Coletes, Macacões e Jardineiras, Macaquinho. Riachuelo (primeiro nome depois de `feminino`/`colecao-feminino`): blusa, calca, camiseta, vestido, praia, short-e-bermuda, saia, camisa, casaco-e-jaqueta, sueter-e-cardigan, macac-o-e-macaquinho, moletom, body, blazer, regata. Uma lista de equivalência entre as duas lojas fica a cargo do app.
 
@@ -135,7 +138,7 @@ Nos dados reais de hoje: cerca de 60–70% das peças estão em promoção (`on_
 4. **Promoção:** mostre o preço riscado e o selo `-NN%` só quando `on_sale` for `true`. Não recalcule desconto.
 5. **Esgotado:** com `available: false`, oculte o produto das vitrines ou mostre com selo "Esgotado" e sem botão de compra.
 6. **Link de compra:** `url` é o link normal da loja, **não é link de afiliado**. A dona do projeto é afiliada; o app precisa transformar `url` no link de afiliado dela antes de exibir o botão. Peça a ela a regra/ferramenta de geração do link. Não invente parâmetros de afiliado.
-7. **Imagens:** as URLs apontam para os servidores das lojas (`static.riachuelo.com.br`, `img.lojasrenner.com.br`) e podem ser usadas direto em `<img>`. Use `loading="lazy"` e trate erro de imagem com um placeholder (a loja pode trocar a foto entre uma coleta e outra).
+7. **Imagens:** cada peça tem `image_file` (caminho local da foto, JPEG 512 px) e `image` (URL do CDN da loja). Prefira `image_file` quando existir: é local, rápido e não depende de rede. Se `image_file` for `null`, use `image` como fallback em `<img>` com `loading="lazy"` e trate erro com placeholder. As fotos ficam em `/srv/catalogo/fotos/<loja>/` (mesma pasta dos JSONs, legível por qualquer usuário).
 8. **Tolerância a falhas:** se um arquivo não existir ou não abrir como JSON, use os outros e siga. Guarde o último JSON válido de cada arquivo.
 9. **Frequência de leitura:** não há ganho em ler mais de uma vez a cada ~15 minutos; os dados só mudam de hora em hora.
 10. **Nunca** acesse os sites da Riachuelo/Renner a partir do app (bloqueio anti-bot e lentidão). Tudo que existe sobre um produto está no JSON.
@@ -199,6 +202,7 @@ export interface Product {
   description: string | null;
   category: string | null;  // "Feminino > Vestidos > Vestido Midi"
   seen_at: string;          // ISO 8601: última vez que a peça foi vista na loja
+  image_file: string | null; // caminho absoluto da foto local (JPEG, 512px); null se não baixou
 }
 
 export interface Feed {

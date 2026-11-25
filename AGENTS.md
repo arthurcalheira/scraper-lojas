@@ -13,6 +13,7 @@ Extrai produtos (foto, preço final, preço original, desconto, nome, URL, marca
 ## Particularidades dos sites
 - Riachuelo: Cloudflare bloqueia `requests` e Playwright headless. Só passa com Chromium visível + stealth. Em servidor sem tela, rodar via `xvfb-run`.
 - Renner: `requests` simples funciona em IP residencial (API Endeca `/react/lista/...`). No VPS (Hostinger) a listagem (`/react`, `/lista`, `/c`, `/rest`) leva 403 até pelo navegador; páginas de produto `/p/...` abrem normalmente.
+- **Fotos:** os CDNs de imagem das duas lojas também bloqueiam o IP do VPS com 403 (requests/curl). O scraper baixa fotos via `fetch()` dentro do Playwright (mesmo approach da coleta leve da Riachuelo). Para Riachuelo reutiliza o browser da coleta; para Renner abre sessão Playwright separada (`--fotos-json`).
 - O `xvfb-run` do Ubuntu redireciona o stderr do programa para o stdout — não descartar o stdout dele sem separar antes.
 - Não substituir arquivos no VPS perto da hora cheia (o cron roda no minuto 0; bash lê o script enquanto executa).
 

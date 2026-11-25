@@ -6,4 +6,4 @@
 # --excluir: nomes curtos da Riachuelo (aparecem no campo category), sem espaços.
 # --manter-horas 3: peça que escapar numa rodada (ex.: mudou de preço durante a coleta) continua
 # publicada se foi vista nas últimas 3 h.
-riachuelo-feminino https://www.riachuelo.com.br/feminino --completo --excluir moda-intima,pijamas,lingerieprimavera,esporte-fitness,acessorios,calcados,plus-size --anterior /srv/catalogo/riachuelo-feminino.json --manter-horas 3
+riachuelo-feminino https://www.riachuelo.com.br/feminino --completo --excluir moda-intima,pijamas,lingerieprimavera,esporte-fitness,acessorios,calcados,plus-size --anterior /srv/catalogo/riachuelo-feminino.json --manter-horas 3 --fotos --pasta-fotos /srv/catalogo/fotos

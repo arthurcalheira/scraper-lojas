@@ -35,6 +35,8 @@ Cada produto extraído tem EXATAMENTE estes campos:
   seen_at         : str    — Quando a peça foi vista na loja pela última vez (ISO 8601 com fuso).
                              Igual ao scraped_at, exceto peças mantidas de rodadas anteriores
                              com --manter-horas
+  image_file      : str?   — Caminho absoluto da foto salva em disco (JPEG, 512px, qualidade 80).
+                             Presente só quando rodado com --fotos. Null se não foi possível baixar.
 
 EXEMPLO DE SAÍDA JSON:
 {
@@ -128,6 +130,10 @@ Opções:
   --min-discount N   Filtra só produtos com desconto >= N%
   --on-sale          Filtra só produtos em promoção
   --fast             Renner: usa só dados da listagem, sem abrir cada produto (mais rápido)
+  --fotos            Baixa e redimensiona a foto de cada peça (512px, JPEG q80) via navegador
+  --pasta-fotos DIR  Pasta raiz das fotos; subpasta da loja é criada (ex. DIR/renner/)
+  --foto-timeout S   Tempo máximo para download de fotos em segundos (padrão: 600)
+  --fotos-json ARQ   Modo avulso: carrega JSON existente, baixa fotos, grava JSON com image_file
 
 ================================================================================
 USO PROGRAMÁTICO (importar como módulo)
@@ -175,15 +181,18 @@ DEPENDÊNCIAS: pip install requests beautifulsoup4 playwright
 from __future__ import annotations
 
 import argparse
+import base64
 import json
+import os
 import random
 import re
 import sys
 import time
 import unicodedata
 from dataclasses import asdict, dataclass, field, fields
-from datetime import datetime
+from datetime import datetime, timedelta
 from html import unescape
+from io import BytesIO
 from typing import Callable
 from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlunparse
 
@@ -195,6 +204,12 @@ try:
     HAS_PLAYWRIGHT = True
 except ImportError:
     HAS_PLAYWRIGHT = False
+
+try:
+    from PIL import Image
+    HAS_PILLOW = True
+except ImportError:
+    HAS_PILLOW = False
 
 HEADERS = {
     "User-Agent": (
@@ -271,6 +286,7 @@ class Product:
     description: str | None = None
     category: str | None = None
     seen_at: str | None = None
+    image_file: str | None = None
 
     def set_prices(self, final, regular) -> None:
         final, regular = to_float(final), to_float(regular)
@@ -287,6 +303,48 @@ def normalizar(texto: str) -> str:
     """'Pijama e Moda Íntima' -> 'pijama-e-moda-intima': compara nomes de categoria e slugs."""
     sem_acento = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode()
     return re.sub(r"[^a-z0-9]+", "-", sem_acento.casefold()).strip("-")
+
+
+def foto_key_renner(url: str) -> str | None:
+    """Chave de arquivo da foto a partir da URL do produto Renner.
+
+    /p/.../-/A-931168186-br.lr              -> 931168186
+    /p/.../-/A-931726619-COR931726619-204.br.lr -> 931726619-204
+    """
+    if "/-/" not in url:
+        return None
+    tail = re.sub(r"[.-]br\.lr$", "", url.rsplit("/-/", 1)[-1])
+    m = re.match(r"A-(\d+)(?:-COR\d+-(.+))?$", tail)
+    if not m:
+        return None
+    key = m.group(1)
+    if m.group(2):
+        cor = re.sub(r"[^a-zA-Z0-9-]", "", m.group(2)).lower()
+        if cor:
+            key += "-" + cor
+    return key
+
+
+def foto_key_riachuelo(url: str) -> str | None:
+    """Chave de arquivo da foto a partir da URL do produto Riachuelo.
+
+    ...-15363546_sku_sku_preto   -> 15363546-preto
+    ...-14016672_sku             -> 14016672
+    /produto/...-KIT2000506      -> KIT2000506
+    """
+    seg = urlparse(url).path.rstrip("/").rsplit("/", 1)[-1]
+    m = re.search(r"-(KIT\d+)$", seg, re.I)
+    if m:
+        return m.group(1)
+    m = re.search(r"-(\d+)_sku(?:_sku)?(?:_(.+))?$", seg)
+    if not m:
+        return None
+    key = m.group(1)
+    if m.group(2):
+        cor = re.sub(r"[^a-z0-9-]", "", m.group(2).lower())
+        if cor:
+            key += "-" + cor
+    return key
 
 
 def log(msg: str) -> None:
@@ -522,6 +580,37 @@ class PlaywrightFetcher:
                 raise ScraperError(f"HTTP {status} em {url}")
             return BrowserResponse(url, status, result["text"])
         raise ScraperError(f"Falha ao buscar {url}: {last_error}")
+
+    def fetch_bytes(self, url: str) -> bytes | None:
+        """Baixa conteudo binario (imagem) via fetch() de dentro do navegador. Retorna bytes ou None."""
+        parts = urlparse(url)
+        origin = f"{parts.scheme}://{parts.netloc}"
+        if not self._page.url.startswith(origin):
+            log(f"  abrindo {origin} no navegador...")
+            try:
+                self._page.goto(origin + "/", wait_until="load", timeout=60000)
+            except PlaywrightTimeout:
+                log("  ! home demorou a carregar; seguindo mesmo assim")
+            time.sleep(3)
+        try:
+            b64 = self._page.evaluate(
+                """async (u) => {
+                    try {
+                        const r = await fetch(u, {credentials: 'include'});
+                        if (!r.ok) return null;
+                        const blob = await r.blob();
+                        return await new Promise(resolve => {
+                            const reader = new FileReader();
+                            reader.onloadend = () => resolve(reader.result.split(',')[1]);
+                            reader.readAsDataURL(blob);
+                        });
+                    } catch { return null; }
+                }""",
+                url,
+            )
+            return base64.b64decode(b64) if b64 else None
+        except Exception:
+            return None
 
     def close(self) -> None:
         try:
@@ -993,6 +1082,145 @@ def scrape_renner(
     return products, slug
 
 
+# -------------------------------------------------------------------- fotos
+
+
+FOTO_MAX_LADO = 512
+FOTO_QUALIDADE = 80
+FOTO_TIMEOUT_DEFAULT = 600  # segundos
+
+
+def redimensionar_foto(data: bytes, max_lado: int = FOTO_MAX_LADO, qualidade: int = FOTO_QUALIDADE) -> bytes:
+    img = Image.open(BytesIO(data))
+    if img.mode in ("RGBA", "P", "LA"):
+        img = img.convert("RGB")
+    w, h = img.size
+    if max(w, h) > max_lado:
+        ratio = max_lado / max(w, h)
+        img = img.resize((round(w * ratio), round(h * ratio)), Image.LANCZOS)
+    buf = BytesIO()
+    img.save(buf, format="JPEG", quality=qualidade, optimize=True)
+    return buf.getvalue()
+
+
+def baixar_fotos(
+    produtos: list[Product],
+    loja: str,
+    fetcher: PlaywrightFetcher,
+    pasta_fotos: str,
+    timeout: float = FOTO_TIMEOUT_DEFAULT,
+) -> None:
+    """Baixa fotos novas/alteradas via browser, redimensiona, apaga fotos velhas.
+
+    Atualiza product.image_file de cada produto in-place.
+    O indice (chave -> url de origem + data da ultima vez que a peca foi vista) fica
+    em .index.json dentro da pasta de fotos da loja.
+    """
+    if not HAS_PILLOW:
+        log(f"[fotos] Pillow nao instalado (pip install Pillow); pulando fotos de {loja}")
+        return
+
+    os.makedirs(pasta_fotos, exist_ok=True)
+    try:
+        os.chmod(pasta_fotos, 0o755)
+    except OSError:
+        pass
+    indice_path = os.path.join(pasta_fotos, ".index.json")
+    try:
+        with open(indice_path, encoding="utf-8") as f:
+            indice = json.load(f)
+    except (OSError, ValueError):
+        indice = {}
+
+    key_fn = foto_key_renner if loja == "renner" else foto_key_riachuelo
+    agora = datetime.now().astimezone().isoformat(timespec="seconds")
+
+    # Mapear cada produto para sua chave e caminho de foto
+    chaves_atuais: dict[str, str] = {}  # key -> image_url
+    produto_por_chave: dict[str, list[Product]] = {}
+    for p in produtos:
+        if not p.image:
+            continue
+        key = key_fn(p.url)
+        if not key:
+            continue
+        chaves_atuais[key] = p.image
+        produto_por_chave.setdefault(key, []).append(p)
+
+    # Atualizar last_seen no indice para pecas presentes
+    for key in chaves_atuais:
+        if key in indice:
+            indice[key]["last_seen"] = agora
+
+    # Listar downloads necessarios (peca nova ou imagem mudou)
+    tarefas = []
+    for key, img_url in chaves_atuais.items():
+        if key not in indice or indice[key].get("url") != img_url:
+            tarefas.append((key, img_url))
+            indice[key] = {"url": img_url, "last_seen": agora}
+
+    # Baixar com time budget
+    baixadas = 0
+    falhas = 0
+    if tarefas:
+        log(f"[fotos] {loja}: {len(tarefas)} fotos para baixar (de {len(chaves_atuais)} pecas com foto)")
+        inicio = time.time()
+        for key, img_url in tarefas:
+            if time.time() - inicio > timeout:
+                restante = len(tarefas) - baixadas - falhas
+                log(f"[fotos] timeout ({timeout:.0f}s) — {restante} fotos ficam para a proxima rodada")
+                break
+            try:
+                data = fetcher.fetch_bytes(img_url)
+                if not data:
+                    falhas += 1
+                    continue
+                data = redimensionar_foto(data)
+                caminho = os.path.join(pasta_fotos, key + ".jpg")
+                with open(caminho, "wb") as f:
+                    f.write(data)
+                try:
+                    os.chmod(caminho, 0o644)
+                except OSError:
+                    pass
+                baixadas += 1
+            except Exception as exc:
+                falhas += 1
+                if falhas <= 3:
+                    log(f"  ! foto {key}: {exc}")
+        log(f"[fotos] {loja}: {baixadas} baixadas, {falhas} falhas")
+
+    # Preencher image_file em cada produto
+    for key, prods in produto_por_chave.items():
+        caminho = os.path.join(pasta_fotos, key + ".jpg")
+        valor = caminho if os.path.isfile(caminho) else None
+        for p in prods:
+            p.image_file = valor
+
+    # Limpeza: apagar fotos de pecas fora do catalogo ha 3+ dias
+    limite = (datetime.now().astimezone() - timedelta(days=3)).isoformat(timespec="seconds")
+    remover = [
+        k for k, v in indice.items()
+        if k not in chaves_atuais and v.get("last_seen", "") < limite
+    ]
+    for key in remover:
+        try:
+            os.remove(os.path.join(pasta_fotos, key + ".jpg"))
+        except OSError:
+            pass
+        del indice[key]
+    if remover:
+        log(f"[fotos] {loja}: {len(remover)} fotos removidas (pecas fora do catalogo ha 3+ dias)")
+
+    # Salvar indice
+    with open(indice_path, "w", encoding="utf-8") as f:
+        json.dump(indice, f, ensure_ascii=False, separators=(",", ":"))
+    try:
+        os.chmod(indice_path, 0o644)
+    except OSError:
+        pass
+
+
 # -------------------------------------------------------------------- saída
 
 
@@ -1055,7 +1283,7 @@ def to_json(products: list[Product], store: str, url: str) -> str:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Scraper de produtos da Riachuelo e da Renner.")
-    parser.add_argument("url", help="URL de categoria/listagem ou de produto")
+    parser.add_argument("url", nargs="?", help="URL de categoria/listagem ou de produto")
     parser.add_argument("--pages", type=int, default=1, help="número de páginas da listagem (padrão: 1)")
     parser.add_argument("--format", choices=["json", "whatsapp", "both"], default="both", dest="fmt")
     parser.add_argument("--output", help="nome base do arquivo de saída (padrão: gerado automaticamente)")
@@ -1099,22 +1327,90 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="mantém peças do --anterior que não vieram agora mas foram vistas há menos de H horas "
         "(campo seen_at guarda quando cada peça foi vista)",
     )
+    parser.add_argument("--fotos", action="store_true", help="baixa e salva foto de cada peca via navegador")
+    parser.add_argument(
+        "--pasta-fotos",
+        metavar="DIR",
+        help="pasta raiz para fotos; subpasta da loja e criada automaticamente (ex. DIR/renner/)",
+    )
+    parser.add_argument(
+        "--foto-timeout",
+        type=float,
+        default=FOTO_TIMEOUT_DEFAULT,
+        metavar="SEG",
+        help=f"tempo maximo para download de fotos em segundos (padrao: {FOTO_TIMEOUT_DEFAULT})",
+    )
+    parser.add_argument(
+        "--fotos-json",
+        metavar="ARQUIVO",
+        help="modo foto avulso: carrega JSON existente, baixa fotos e grava JSON atualizado com image_file",
+    )
     args = parser.parse_args(argv)
-    if args.pages < 1:
-        parser.error("--pages deve ser >= 1")
+    if args.fotos_json:
+        if not args.pasta_fotos:
+            parser.error("--fotos-json requer --pasta-fotos")
+    else:
+        if not args.url:
+            parser.error("url e obrigatorio (a menos que use --fotos-json)")
+        if args.pages < 1:
+            parser.error("--pages deve ser >= 1")
     return args
+
+
+def main_fotos_json(args: argparse.Namespace) -> int:
+    """Modo foto avulso: carrega JSON existente, baixa fotos via navegador, grava JSON com image_file."""
+    try:
+        with open(args.fotos_json, encoding="utf-8") as fh:
+            feed = json.load(fh)
+    except (OSError, ValueError) as exc:
+        log(f"ERRO: nao consegui ler {args.fotos_json}: {exc}")
+        return 1
+
+    store = feed.get("store")
+    if store not in ("riachuelo", "renner"):
+        log(f"ERRO: 'store' do JSON e '{store}', esperava 'riachuelo' ou 'renner'")
+        return 1
+
+    campos = {f.name for f in fields(Product)}
+    products = [Product(**{k: v for k, v in item.items() if k in campos}) for item in feed.get("products") or []]
+    log(f"[fotos-json] {len(products)} produtos carregados de {args.fotos_json}")
+
+    pasta_loja = os.path.join(args.pasta_fotos, store)
+    pw_fetcher = None
+    try:
+        pw_fetcher = PlaywrightFetcher(headless=args.headless)
+        log(f"[fotos-json] navegador aberto para baixar fotos de {store}")
+        baixar_fotos(products, store, pw_fetcher, pasta_loja, args.foto_timeout)
+    except ScraperError as exc:
+        log(f"ERRO: {exc}")
+        return 1
+    except KeyboardInterrupt:
+        log("Interrompido.")
+        return 130
+    finally:
+        if pw_fetcher:
+            pw_fetcher.close()
+
+    feed["products"] = [asdict(p) for p in products]
+    json_out = json.dumps(feed, ensure_ascii=False, indent=2)
+    sys.stdout.write(json_out + "\n")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
-            stream.reconfigure(encoding="utf-8")  # emojis quebram no console cp1252 do Windows
+            stream.reconfigure(encoding="utf-8")
+
+    if args.fotos_json:
+        return main_fotos_json(args)
 
     url = args.url if "://" in args.url else "https://" + args.url
     excluir = frozenset(c for c in args.excluir.split(",") if c.strip())
     fetcher = None
     pw_fetcher = None
+    foto_pw = None
     try:
         store = detect_store(url)
         if store == "riachuelo":
@@ -1125,6 +1421,15 @@ def main(argv: list[str] | None = None) -> int:
         else:
             fetcher = Fetcher(browser_fallback=lambda: PlaywrightFetcher(headless=args.headless))
             products, slug = scrape_renner(fetcher, url, args.pages, args.sort, args.fast, args.completo, excluir)
+
+        # Download de fotos (antes de fechar o navegador)
+        if args.fotos and args.pasta_fotos:
+            pasta_loja = os.path.join(args.pasta_fotos, store)
+            foto_pw = pw_fetcher  # reutiliza o navegador da Riachuelo se estiver aberto
+            if not foto_pw:
+                foto_pw = PlaywrightFetcher(headless=args.headless)
+                log(f"[fotos] abrindo navegador para fotos de {store}")
+            baixar_fotos(products, store, foto_pw, pasta_loja, args.foto_timeout)
     except ScraperError as exc:
         log(f"ERRO: {exc}")
         return 1
@@ -1132,6 +1437,8 @@ def main(argv: list[str] | None = None) -> int:
         log("Interrompido.")
         return 130
     finally:
+        if foto_pw and foto_pw is not pw_fetcher:
+            foto_pw.close()
         if pw_fetcher:
             pw_fetcher.close()
         if fetcher:
