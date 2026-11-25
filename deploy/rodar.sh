@@ -59,7 +59,7 @@ while IFS= read -r linha; do
     fotos_json="$TMP/$nome.fotos.json"
     fotos_err="$TMP/$nome.fotos.err"
     if timeout 15m xvfb-run -a sh -c \
-        'exec python scraper.py --fotos-json "$1" --pasta-fotos "$2" --foto-timeout 600 > "$3"' _ \
+        'exec python scraper.py --fotos-json "$1" --pasta-fotos "$2" --foto-timeout 600 --foto-pausa 0.5 > "$3"' _ \
         "$TMP/$nome.json" "/srv/catalogo/fotos" "$fotos_json" \
         > "$fotos_err" 2>&1 < /dev/null; then
       cat "$fotos_err"

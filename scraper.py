@@ -1109,6 +1109,7 @@ def baixar_fotos(
     fetcher: PlaywrightFetcher,
     pasta_fotos: str,
     timeout: float = FOTO_TIMEOUT_DEFAULT,
+    pausa: float = 0,
 ) -> None:
     """Baixa fotos novas/alteradas via browser, redimensiona, apaga fotos velhas.
 
@@ -1159,11 +1160,13 @@ def baixar_fotos(
             tarefas.append((key, img_url))
             indice[key] = {"url": img_url, "last_seen": agora}
 
-    # Baixar com time budget
+    # Baixar com time budget, retry e pausa entre downloads
     baixadas = 0
     falhas = 0
     if tarefas:
         log(f"[fotos] {loja}: {len(tarefas)} fotos para baixar (de {len(chaves_atuais)} pecas com foto)")
+        if pausa:
+            log(f"[fotos] pausa de {pausa:.1f}s entre downloads")
         inicio = time.time()
         for key, img_url in tarefas:
             if time.time() - inicio > timeout:
@@ -1173,7 +1176,13 @@ def baixar_fotos(
             try:
                 data = fetcher.fetch_bytes(img_url)
                 if not data:
+                    # retry uma vez com pausa
+                    time.sleep(max(pausa, 1.5))
+                    data = fetcher.fetch_bytes(img_url)
+                if not data:
                     falhas += 1
+                    if falhas <= 5:
+                        log(f"  ! foto {key}: CDN retornou vazio")
                     continue
                 data = redimensionar_foto(data)
                 caminho = os.path.join(pasta_fotos, key + ".jpg")
@@ -1184,9 +1193,11 @@ def baixar_fotos(
                 except OSError:
                     pass
                 baixadas += 1
+                if pausa and data:
+                    time.sleep(pausa)
             except Exception as exc:
                 falhas += 1
-                if falhas <= 3:
+                if falhas <= 5:
                     log(f"  ! foto {key}: {exc}")
         log(f"[fotos] {loja}: {baixadas} baixadas, {falhas} falhas")
 
@@ -1341,6 +1352,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help=f"tempo maximo para download de fotos em segundos (padrao: {FOTO_TIMEOUT_DEFAULT})",
     )
     parser.add_argument(
+        "--foto-pausa",
+        type=float,
+        default=0,
+        metavar="SEG",
+        help="pausa em segundos entre downloads de foto (reduz rate limit do CDN; 0.5 recomendado para Renner)",
+    )
+    parser.add_argument(
         "--fotos-json",
         metavar="ARQUIVO",
         help="modo foto avulso: carrega JSON existente, baixa fotos e grava JSON atualizado com image_file",
@@ -1380,7 +1398,7 @@ def main_fotos_json(args: argparse.Namespace) -> int:
     try:
         pw_fetcher = PlaywrightFetcher(headless=args.headless)
         log(f"[fotos-json] navegador aberto para baixar fotos de {store}")
-        baixar_fotos(products, store, pw_fetcher, pasta_loja, args.foto_timeout)
+        baixar_fotos(products, store, pw_fetcher, pasta_loja, args.foto_timeout, args.foto_pausa)
     except ScraperError as exc:
         log(f"ERRO: {exc}")
         return 1
@@ -1429,7 +1447,7 @@ def main(argv: list[str] | None = None) -> int:
             if not foto_pw:
                 foto_pw = PlaywrightFetcher(headless=args.headless)
                 log(f"[fotos] abrindo navegador para fotos de {store}")
-            baixar_fotos(products, store, foto_pw, pasta_loja, args.foto_timeout)
+            baixar_fotos(products, store, foto_pw, pasta_loja, args.foto_timeout, args.foto_pausa)
     except ScraperError as exc:
         log(f"ERRO: {exc}")
         return 1
