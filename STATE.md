@@ -28,3 +28,9 @@ O agente dela (OpenBot) acha no VPS o **catálogo completo** de **Renner e Riach
 
 ## Próximo passo
 1. Acompanhar as próximas rodadas e o `sar` (steal) por um dia. Se a CPU voltar a pesar: Riachuelo a cada 2 h.
+
+## Site de fotos (2026-11-25, branch `claude/site-fotos-drive`)
+- Código em `fotos/` + `Dockerfile.fotos`, testado aqui com um Drive falso (busca nas 3 lojas, envio, aviso de foto repetida). **Ainda não instalado**: falta ela criar o Apps Script e o serviço no Easypanel (`fotos/README.md`).
+- Renner: o código dos arquivos do Drive é o código da cor (`groupView.groupOne[].skuId` da página); a etiqueta é tratada como o código do tamanho. Falta conferir com uma etiqueta de verdade.
+- C&A: os arquivos do Drive usam a referência do produto (7 dígitos); os 8 primeiros números da etiqueta são o código do tamanho (`alternateIds_RefId`).
+- A leitura da foto da etiqueta (Claude) foi testada só contra um servidor falso, sem chave real.

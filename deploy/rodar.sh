@@ -62,5 +62,20 @@ while IFS= read -r linha; do
   fi
 done < urls_renner.txt
 
+# Opcional: manda o catálogo da Riachuelo ao site de fotos (fotos/README.md), que roda no Easypanel e não lê esta pasta.
+# Só acontece se existir deploy/fotos.env com FOTOS_URL e FOTOS_TOKEN. Uma falha aqui não conta como falha da coleta.
+if [[ -f deploy/fotos.env ]]; then
+  # shellcheck disable=SC1091
+  source deploy/fotos.env
+  if [[ -n "${FOTOS_URL:-}" && -n "${FOTOS_TOKEN:-}" && -f "$SAIDA/riachuelo-feminino.json" ]]; then
+    if curl -fsS --max-time 120 -X PUT -H "Authorization: Bearer $FOTOS_TOKEN" -H "Content-Type: application/json" \
+        --data-binary "@$SAIDA/riachuelo-feminino.json" -o /dev/null "$FOTOS_URL/api/catalogo/riachuelo-feminino.json"; then
+      echo "ok: catálogo da Riachuelo enviado ao site de fotos"
+    else
+      echo "aviso: não consegui enviar o catálogo da Riachuelo ao site de fotos"
+    fi
+  fi
+fi
+
 echo "=== $(date '+%Y-%m-%d %H:%M:%S') fim — $falhas falha(s) ==="
 exit "$falhas"

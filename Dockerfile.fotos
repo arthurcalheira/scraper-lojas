@@ -1,0 +1,14 @@
+# Site de fotos das peças (Easypanel): acha a peça pela etiqueta e salva a foto no Drive. Ver fotos/README.md.
+FROM python:3.12-slim
+
+RUN apt-get update && apt-get install -y --no-install-recommends tzdata \
+    && rm -rf /var/lib/apt/lists/*
+# Porta 80: é para onde o domínio padrão do Easypanel encaminha.
+ENV TZ=America/Sao_Paulo PYTHONUNBUFFERED=1 PORTA=80
+
+WORKDIR /app
+RUN pip install --no-cache-dir "requests>=2.31" "anthropic>=2.14"
+COPY fotos/ ./fotos/
+
+EXPOSE 80
+CMD ["python", "fotos/servidor.py"]

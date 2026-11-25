@@ -8,6 +8,7 @@ Extrai produtos (foto, preço final, preço original, desconto, nome, URL, marca
 - `deploy/instalar.sh` — instala no VPS (Ubuntu/Debian) e agenda o cron de hora em hora.
 - `deploy/rodar.sh` — roda as coletas; grava `/srv/catalogo/<nome>.json|.txt` (variável `SAIDA`) com troca atômica e mantém o arquivo anterior se falhar. Baixa a Renner do serviço no Easypanel.
 - `servico_renner.py` + `Dockerfile` + `urls_renner.txt` — serviço `scraper-renner` no Easypanel (a Renner bloqueia o IP do VPS principal).
+- `fotos/` + `Dockerfile.fotos` — site para o celular que acha a peça pela etiqueta e salva a foto na pasta do Drive com o nome no modelo (`<ref> <tam> <Loja> [Novidade] [Multi]`). Serviço à parte no Easypanel; lê o catálogo da Renner do `scraper-renner` e grava no Drive por um Apps Script (`fotos/drive.gs`). Instalação e regras de cada loja em `fotos/README.md`. Testes: `python -m unittest fotos/test_busca.py`.
 - `INSTRUCOES_PARA_O_AGENTE.md` — contrato dos dados para o agente que gera o app. Manter em sincronia ao mudar campos, nomes de arquivo ou a forma de acesso (`BASE_URL`).
 
 ## Particularidades dos sites
