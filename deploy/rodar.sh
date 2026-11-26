@@ -55,25 +55,34 @@ while IFS= read -r linha; do
   if curl -fsS --max-time 60 -o "$TMP/$nome.json" "$RENNER_URL/$nome.json" \
       && curl -fsS --max-time 60 -o "$TMP/$nome.txt" "$RENNER_URL/$nome.txt" \
       && python -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["products"]' "$TMP/$nome.json"; then
-    # Baixar fotos via Playwright (os CDNs bloqueiam requests do IP deste VPS)
-    fotos_json="$TMP/$nome.fotos.json"
-    fotos_err="$TMP/$nome.fotos.err"
-    if timeout 15m xvfb-run -a sh -c \
-        'exec python scraper.py --fotos-json "$1" --pasta-fotos "$2" --foto-timeout 600 --foto-pausa 0.5 > "$3"' _ \
-        "$TMP/$nome.json" "/srv/catalogo/fotos" "$fotos_json" \
-        > "$fotos_err" 2>&1 < /dev/null; then
-      cat "$fotos_err"
-      if python -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["products"]' "$fotos_json" 2>/dev/null; then
-        mv -f "$fotos_json" "$TMP/$nome.json"
-        echo "ok: fotos de $nome"
+    # Sincronizar fotos do Easypanel (baixadas la com requests, sem bloqueio de CDN)
+    fotos_dir="/srv/catalogo/fotos/renner"
+    mkdir -p "$fotos_dir"
+    manifest="$TMP/$nome.manifest.txt"
+    if curl -fsS --max-time 10 -o "$manifest" "$RENNER_URL/fotos-renner-manifest.txt" 2>/dev/null; then
+      locais=$(ls "$fotos_dir"/*.jpg 2>/dev/null | xargs -r -I{} basename {} | sort)
+      novas=$(comm -23 <(sort "$manifest") <(echo "$locais") | head -5000)
+      count=$(echo "$novas" | grep -c . || true)
+      if [ "$count" -gt 0 ]; then
+        echo "[fotos] renner: $count fotos novas para baixar do Easypanel"
+        echo "$novas" | xargs -P4 -I{} curl -fsS --max-time 15 -o "$fotos_dir/{}" "$RENNER_URL/fotos/renner/{}" 2>/dev/null
+        baixadas=$(echo "$novas" | while IFS= read -r f; do [ -f "$fotos_dir/$f" ] && echo ok; done | wc -l)
+        echo "[fotos] renner: $baixadas/$count baixadas do Easypanel"
       else
-        echo "aviso: JSON de fotos invalido; publicando $nome sem image_file"
+        echo "[fotos] renner: fotos em dia"
       fi
     else
-      cat "$fotos_err" 2>/dev/null
-      echo "aviso: fotos de $nome falharam; publicando sem image_file"
+      echo "[fotos] renner: manifesto nao disponivel (Easypanel ainda nao gerou fotos?)"
     fi
-    rm -f "$fotos_json" "$fotos_err"
+    rm -f "$manifest"
+    # Preencher image_file no JSON com base nas fotos em disco (sem Playwright)
+    fotos_json="$TMP/$nome.fotos.json"
+    if python scraper.py --set-image-file "$TMP/$nome.json" --pasta-fotos "/srv/catalogo/fotos" > "$fotos_json" 2>&1; then
+      if python -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["products"]' "$fotos_json" 2>/dev/null; then
+        mv -f "$fotos_json" "$TMP/$nome.json"
+      fi
+    fi
+    rm -f "$fotos_json"
     publicar "$nome"
   else
     echo "FALHOU: $nome (arquivo anterior mantido) — download de $RENNER_URL"

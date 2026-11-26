@@ -134,6 +134,7 @@ Opções:
   --pasta-fotos DIR  Pasta raiz das fotos; subpasta da loja é criada (ex. DIR/renner/)
   --foto-timeout S   Tempo máximo para download de fotos em segundos (padrão: 600)
   --fotos-json ARQ   Modo avulso: carrega JSON existente, baixa fotos, grava JSON com image_file
+  --set-image-file ARQ  Modo leve: preenche image_file com base nas fotos em disco (sem download)
 
 ================================================================================
 USO PROGRAMÁTICO (importar como módulo)
@@ -1363,16 +1364,60 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         metavar="ARQUIVO",
         help="modo foto avulso: carrega JSON existente, baixa fotos e grava JSON atualizado com image_file",
     )
+    parser.add_argument(
+        "--set-image-file",
+        metavar="ARQUIVO",
+        help="modo leve: carrega JSON, preenche image_file com base nas fotos em disco, grava JSON atualizado (sem download)",
+    )
     args = parser.parse_args(argv)
-    if args.fotos_json:
+    if args.set_image_file:
+        if not args.pasta_fotos:
+            parser.error("--set-image-file requer --pasta-fotos")
+    elif args.fotos_json:
         if not args.pasta_fotos:
             parser.error("--fotos-json requer --pasta-fotos")
     else:
         if not args.url:
-            parser.error("url e obrigatorio (a menos que use --fotos-json)")
+            parser.error("url e obrigatorio (a menos que use --fotos-json ou --set-image-file)")
         if args.pages < 1:
             parser.error("--pages deve ser >= 1")
     return args
+
+
+def main_set_image_file(args: argparse.Namespace) -> int:
+    """Modo leve: preenche image_file com base nas fotos em disco, sem download."""
+    try:
+        with open(args.set_image_file, encoding="utf-8") as fh:
+            feed = json.load(fh)
+    except (OSError, ValueError) as exc:
+        log(f"ERRO: nao consegui ler {args.set_image_file}: {exc}")
+        return 1
+
+    store = feed.get("store")
+    if store not in ("riachuelo", "renner"):
+        log(f"ERRO: 'store' do JSON e '{store}', esperava 'riachuelo' ou 'renner'")
+        return 1
+
+    key_fn = foto_key_renner if store == "renner" else foto_key_riachuelo
+    pasta_loja = os.path.join(args.pasta_fotos, store)
+    atualizados = 0
+    for item in feed.get("products") or []:
+        url = item.get("url", "")
+        key = key_fn(url)
+        if key:
+            caminho = os.path.join(pasta_loja, key + ".jpg")
+            if os.path.isfile(caminho):
+                item["image_file"] = caminho
+                atualizados += 1
+            else:
+                item["image_file"] = None
+        else:
+            item["image_file"] = None
+
+    log(f"[set-image-file] {store}: {atualizados} produtos com foto em disco")
+    json_out = json.dumps(feed, ensure_ascii=False, indent=2)
+    sys.stdout.write(json_out + "\n")
+    return 0
 
 
 def main_fotos_json(args: argparse.Namespace) -> int:
@@ -1421,6 +1466,8 @@ def main(argv: list[str] | None = None) -> int:
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
 
+    if args.set_image_file:
+        return main_set_image_file(args)
     if args.fotos_json:
         return main_fotos_json(args)
 

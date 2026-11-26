@@ -7,7 +7,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends tzdata \
 ENV TZ=America/Sao_Paulo PYTHONUNBUFFERED=1 PORTA=80
 
 WORKDIR /app
-RUN pip install --no-cache-dir "requests>=2.31" "beautifulsoup4>=4.12"
+RUN pip install --no-cache-dir "requests>=2.31" "beautifulsoup4>=4.12" "Pillow>=10.0"
 COPY scraper.py servico_renner.py urls_renner.txt ./
 
 EXPOSE 80
