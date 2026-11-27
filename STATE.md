@@ -41,13 +41,27 @@ O `indice[key]` era populado **antes** do download — se o download falhasse, a
 | Riachuelo | 975/981 = 99,4% | 1210/1210 = **100%** |
 | Renner | 223/536 = 41,6% | 42/150 = 28% (CDN instável, não bug do scraper) |
 
-### Análise Renner
-A taxa da Renner caiu não por causa do fix, mas por instabilidade do CDN ("CDN retornou vazio"). A diferença crucial: **com o fix, as 108 falhas serão retentadas na próxima rodada** em vez de ficarem marcadas como feitas. Antes, essas fotos estariam perdidas até a URL mudar.
+### Fotos Renner via Easypanel (2026-11-26)
+O CDN da Renner (`img.lojasrenner.com.br`) bloqueia o IP do VPS principal (~28% de sucesso). Solução: **baixar as fotos no Easypanel** (IP diferente, `requests` funciona sem bloqueio) e sincronizar para o VPS via manifesto HTTP.
+
+**Commits:** `35001ea` (fix índice) + `a5127e9` (fotos Renner no Easypanel).
+
+**Pipeline atual (Renner):**
+1. `servico_renner.py` coleta JSON no minuto 45 e roda `baixar_fotos_renner()` — baixa fotos com `requests` (timeout 1800s, pausa 0.1s), grava em `saida/fotos/renner/`, atualiza `fotos-renner-manifest.txt`.
+2. `rodar.sh` no VPS puxa manifesto, faz `comm -23` com disco local, baixa fotos novas (4 em paralelo via `curl`).
+3. `python scraper.py --set-image-file` preenche `image_file` no JSON com base nas fotos em disco (sem Playwright).
+
+**Resultados da 1ª rodada no Easypanel:**
+- 2.794 fotos baixadas (de ~12k) — timeout de 1800s cortou; próximas rodadas completam.
+- Sync VPS ← Easypanel: 10/10 teste, funciona.
+- `--set-image-file`: 331 de 11.793 produtos preenchidos (333 fotos em disco antes do sync).
+
+**Após sync completo (próximo cron):** ~2.794+ produtos terão `image_file`. Rodadas seguintes acumulam o restante.
 
 ### Próximo
-- Carga inicial (~19 mil fotos entre as duas lojas) vai levar várias rodadas para completar.
-- Renner: CDN instável é o gargalo, não o scraper. Fotos vão acumular aos poucos.
-- Monitorar CPU/steal com a carga adicional de fotos.
+- Riachuelo: 100% de sucesso, ~3.319 fotos. Carga completa em ~3–4 rodadas.
+- Renner: ~2.794/~12k na 1ª rodada do Easypanel. ~3–4 rodadas para completar.
+- Verificar volume Docker do Easypanel (se o container reiniciar sem volume, fotos se perdem).
 
 ## Histórico 23–24/11 (resumo)
 - 14:31 de 23/11 última rodada "boa" do jeito antigo (7.544). 15h–21h falhas (bloqueio, depois cobertura < 80%); 22h–23h publicadas com trava 0,7 (~5.600).

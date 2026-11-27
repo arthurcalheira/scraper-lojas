@@ -77,12 +77,17 @@ while IFS= read -r linha; do
     rm -f "$manifest"
     # Preencher image_file no JSON com base nas fotos em disco (sem Playwright)
     fotos_json="$TMP/$nome.fotos.json"
-    if python scraper.py --set-image-file "$TMP/$nome.json" --pasta-fotos "/srv/catalogo/fotos" > "$fotos_json" 2>&1; then
+    if python scraper.py --set-image-file "$TMP/$nome.json" --pasta-fotos "/srv/catalogo/fotos" > "$fotos_json" 2>"$TMP/$nome.set-image.log"; then
       if python -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["products"]' "$fotos_json" 2>/dev/null; then
         mv -f "$fotos_json" "$TMP/$nome.json"
+        cat "$TMP/$nome.set-image.log"
+      else
+        echo "[set-image-file] JSON invalido, mantendo original"
       fi
+    else
+      echo "[set-image-file] falhou (exit $?)"
     fi
-    rm -f "$fotos_json"
+    rm -f "$fotos_json" "$TMP/$nome.set-image.log"
     publicar "$nome"
   else
     echo "FALHOU: $nome (arquivo anterior mantido) — download de $RENNER_URL"
