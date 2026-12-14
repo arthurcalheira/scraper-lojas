@@ -8,6 +8,7 @@ Extrai produtos (foto, preço final, preço original, desconto, nome, URL, marca
 - `deploy/instalar.sh` — instala no VPS (Ubuntu/Debian) e agenda o cron de hora em hora.
 - `deploy/rodar.sh` — roda as coletas; grava `/srv/catalogo/<nome>.json|.txt` (variável `SAIDA`) com troca atômica e mantém o arquivo anterior se falhar. Baixa a Renner do serviço no Easypanel.
 - `servico_renner.py` + `Dockerfile` + `urls_renner.txt` — serviço `scraper-renner` no Easypanel (a Renner bloqueia o IP do VPS principal).
+- `deploy/fotos.env` (só no VPS, fora do git) — se existir, o `rodar.sh` manda o `riachuelo-feminino.json` ao site de fotos (repositório `solucoes-fran`, pasta `fotos/`).
 - `INSTRUCOES_PARA_O_AGENTE.md` — contrato dos dados para o agente que gera o app. Manter em sincronia ao mudar campos, nomes de arquivo ou a forma de acesso (`BASE_URL`).
 
 ## Particularidades dos sites

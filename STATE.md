@@ -67,3 +67,6 @@ O CDN da Renner (`img.lojasrenner.com.br`) bloqueia o IP do VPS principal (~28% 
 - 14:31 de 23/11 última rodada "boa" do jeito antigo (7.544). 15h–21h falhas (bloqueio, depois cobertura < 80%); 22h–23h publicadas com trava 0,7 (~5.600).
 - 00:00–10:00 de 24/11: toda rodada estourou 50 min — a Hostinger limitou a CPU do VPS (`sar`: steal ~68% desde 01:30). 10:20: Riachuelo pausada. 11:20: steal voltou a ~3%.
 - 12:04 de 24/11: coleta leve em produção (1ª página navegador, demais `fetch()`). 17,5 min, 8.234 distintas, steal 4–5%.
+
+## Site de fotos (repositório `solucoes-fran`, desde 14/12)
+- O código e o estado do site estão em `solucoes-fran/fotos/` (`fotos/STATE.md`). Aqui só fica o envio do catálogo da Riachuelo no fim do `deploy/rodar.sh`, ligado por `deploy/fotos.env` no VPS (fora do git).
