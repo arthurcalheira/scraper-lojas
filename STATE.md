@@ -69,4 +69,4 @@ O CDN da Renner (`img.lojasrenner.com.br`) bloqueia o IP do VPS principal (~28% 
 - 12:04 de 24/11: coleta leve em produção (1ª página navegador, demais `fetch()`). 17,5 min, 8.234 distintas, steal 4–5%.
 
 ## Site de fotos (repositório `solucoes-fran`, desde 14/12)
-- O código e o estado do site estão em `solucoes-fran/fotos/` (`fotos/STATE.md`). Aqui só fica o envio do catálogo da Riachuelo no fim do `deploy/rodar.sh`, ligado por `deploy/fotos.env` no VPS (fora do git).
+- O código e o estado do site estão em `solucoes-fran/fotos/` (`fotos/STATE.md`). Aqui só fica o envio do catálogo da Riachuelo no fim do `deploy/rodar.sh`, ligado por `deploy/fotos.env` no VPS (fora do git). Instalado no VPS em 14/12 (anterior em `deploy/rodar.sh.antes-fotos-20261214`); primeiro envio ok, 7.789 peças.
